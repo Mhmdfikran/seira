@@ -50,6 +50,40 @@ describe("premium price", () => {
     await price.get();
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
+  it("answers an old price at once while a new one loads", async () => {
+    let answer: () => Promise<Response> = async () => reply(good);
+    const { price, clock } = make(() => answer());
+    await price.get();
+    clock.t = 1001;
+    answer = () => new Promise<Response>(() => {});
+    expect(await price.get()).toEqual({ amount: 79000, currency: "IDR", interval: "month" });
+  });
+  it("keeps the last price when a new read fails", async () => {
+    let answer: () => Promise<Response> = async () => reply(good);
+    const { price, clock } = make(() => answer());
+    await price.get();
+    clock.t = 1001;
+    answer = async () => { throw new Error("down"); };
+    await price.get();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    clock.t = 1050;
+    expect(await price.get()).toEqual({ amount: 79000, currency: "IDR", interval: "month" });
+  });
+  it("clears the price when the site publishes none", async () => {
+    let answer: () => Promise<Response> = async () => reply(good);
+    const { price, clock } = make(() => answer());
+    await price.get();
+    clock.t = 1001;
+    answer = async () => reply({ price: null });
+    await price.get();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await price.get()).toBeNull();
+  });
+  it("stops waiting for a first price after the wait", async () => {
+    const fetchImpl = vi.fn(() => new Promise<Response>(() => {})) as unknown as typeof fetch;
+    const price = createPremiumPrice({ url: "https://price.test/p", fetchImpl, waitMs: 20 });
+    expect(await price.get()).toBeNull();
+  });
   it("keeps a failure only for the short ttl", async () => {
     const { price, fetchImpl, clock } = make(async () => reply(good, false));
     await price.get();

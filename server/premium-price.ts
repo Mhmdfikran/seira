@@ -8,6 +8,7 @@ export interface PremiumPriceOptions {
   ttlMs?: number;
   failTtlMs?: number;
   timeoutMs?: number;
+  waitMs?: number;
 }
 
 function readPrice(body: unknown): PremiumPrice | null {
@@ -19,27 +20,37 @@ function readPrice(body: unknown): PremiumPrice | null {
   return { amount, currency, interval };
 }
 
-export function createPremiumPrice({ url = PREMIUM_PRICE_URL, fetchImpl = fetch, now = Date.now, ttlMs = 600_000, failTtlMs = 60_000, timeoutMs = 4_000 }: PremiumPriceOptions = {}) {
+function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+    timer.unref?.();
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+export function createPremiumPrice({ url = PREMIUM_PRICE_URL, fetchImpl = fetch, now = Date.now, ttlMs = 600_000, failTtlMs = 60_000, timeoutMs = 4_000, waitMs = 1_500 }: PremiumPriceOptions = {}) {
   let cached: { price: PremiumPrice | null; until: number } | null = null;
   let flight: Promise<PremiumPrice | null> | null = null;
 
   const load = async (): Promise<PremiumPrice | null> => {
-    let price: PremiumPrice | null = null;
     try {
       const reply = await fetchImpl(url, { headers: { accept: "application/json" }, credentials: "omit", signal: AbortSignal.timeout(timeoutMs) });
-      if (reply.ok) price = readPrice(await reply.json());
+      if (!reply.ok) throw new Error(`status ${reply.status}`);
+      const price = readPrice(await reply.json());
+      cached = { price, until: now() + (price ? ttlMs : failTtlMs) };
     } catch {
-      price = null;
+      cached = { price: cached?.price ?? null, until: now() + failTtlMs };
     }
-    cached = { price, until: now() + (price ? ttlMs : failTtlMs) };
-    return price;
+    return cached.price;
   };
 
   return {
     get(): Promise<PremiumPrice | null> {
       if (cached && now() < cached.until) return Promise.resolve(cached.price);
       flight ??= load().finally(() => { flight = null; });
-      return flight;
+      if (cached?.price) return Promise.resolve(cached.price);
+      return within(flight, waitMs, null);
     },
   };
 }
