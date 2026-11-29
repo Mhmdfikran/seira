@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, useStore } from "@/state/store";
+import { api } from "@/state/api";
+import { useStore } from "@/state/store";
 import { useOwnerOrAdmin } from "./use-owner-or-admin";
 import { readMembership } from "./membership";
 import { teamOfConfig } from "@/state/team-chats";
