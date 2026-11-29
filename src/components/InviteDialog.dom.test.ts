@@ -83,7 +83,7 @@ async function show(props: Partial<Parameters<typeof InviteDialog>[0]> = {}) {
   await showCollapsed(props);
   if (!props.edit && !props.preset) await click(button("Change"));
 }
-const sendButton = () => [...dialog().querySelectorAll("button")].find((node) => /^Send \d+ invite/.test(node.textContent?.trim() ?? ""))!;
+const sendButton = () => [...dialog().querySelectorAll("button")].find((node) => /^Send (\d+ )?invite/.test(node.textContent?.trim() ?? ""))!;
 const send = () => click(sendButton());
 const paste = (input: HTMLInputElement, text: string) => act(async () => {
   const event = new Event("paste", { bubbles: true, cancelable: true });
@@ -284,7 +284,7 @@ describe("the invite dialog", () => {
     expect(writes()).toEqual(["/api/department-access", "/api/config"]);
     expect(body("/api/department-access")).toEqual({ entry: "ada@acme.test", access: { departments: [], bots: [{ id: "ani", level: "view" }] }, admitBots: true });
     expect(body("/api/config")).toEqual({ signIn: { admins: ["boss@acme.test"], members: ["ada@acme.test"] } });
-    expect(dialog().querySelector("h2")!.textContent).toBe("1 invite(s) ready");
+    expect(dialog().querySelector("h2")!.textContent).toBe("1 invite ready");
     expect(dialog().querySelector("code")!.textContent).toBe("https://team.acme.test/pair?email=ada%40acme.test");
     expect(dialog().textContent).toContain("Send this link to them yourself, by chat or email. They sign in with a code sent to their address.");
     expect(dialog().textContent).not.toContain("only the owner of that address");
@@ -327,6 +327,7 @@ describe("the invite dialog", () => {
   it("starts with nothing saved when the address or the pick is missing, and says what to fix", async () => {
     await show();
     expect(sendButton().disabled).toBe(true);
+    expect(sendButton().textContent?.trim()).toBe("Send invites");
     expect(reason()).toBe("Add at least one email address.");
     await type(emailField(), "ada@acme.test");
     await click(radio("Chosen bots"));
@@ -381,7 +382,7 @@ describe("the invite dialog", () => {
     await show({ preset: { departments: ["Sales"] } });
     await type(emailField(), "ada@acme.test");
     await send();
-    expect(dialog().querySelector("h2")!.textContent).toBe("1 invite(s) ready");
+    expect(dialog().querySelector("h2")!.textContent).toBe("1 invite ready");
   });
 
   describe("scrolling to the preset", () => {
@@ -458,7 +459,7 @@ describe("inviting several people", () => {
     await type(emailField(), "fifi@acme.test,");
     expect(chipList()).toHaveLength(6);
     expect(emailField().value).toBe("");
-    expect(sendButton().textContent).toContain("Send 6 invite(s)");
+    expect(sendButton().textContent).toContain("Send 6 invites");
   });
 
   it("seats AC-01 commits the text on blur and removes the last chip on Backspace", async () => {
@@ -476,7 +477,7 @@ describe("inviting several people", () => {
     expect(chipList()).toEqual([["new", "ada@acme.test"], ["invalid", "nope"]]);
     expect(dialog().querySelector('[data-invite-chip="invalid"]')!.textContent).toContain("Not an email address");
     expect(sendButton().disabled).toBe(true);
-    expect(reason()).toBe("Fix or remove the 1 address(es) marked in red.");
+    expect(reason()).toBe("Fix or remove the address marked in red.");
     await click(button("Remove nope"));
     expect(sendButton().disabled).toBe(false);
     expect(reason()).toBeNull();
@@ -487,7 +488,7 @@ describe("inviting several people", () => {
     await paste(emailField(), "ada@acme.test ADA@acme.test boss@acme.test");
     expect(chipList()).toEqual([["new", "ada@acme.test"], ["listed", "boss@acme.test"]]);
     expect(dialog().querySelector('[data-invite-chip="listed"]')!.textContent).toContain("Already invited");
-    expect(sendButton().textContent).toContain("Send 1 invite(s)");
+    expect(sendButton().textContent).toContain("Send 1 invite");
     await click(button("Remove ada@acme.test"));
     expect(sendButton().disabled).toBe(true);
     expect(reason()).toBe("Everyone here is already invited.");
@@ -507,7 +508,7 @@ describe("inviting several people", () => {
     await show();
     await paste(emailField(), "ada@acme.test bob@acme.test");
     await send();
-    expect(dialog().querySelector("h2")!.textContent).toBe("2 invite(s) ready");
+    expect(dialog().querySelector("h2")!.textContent).toBe("2 invites ready");
     expect([...dialog().querySelectorAll("[data-invite-sent] code")].map((node) => node.textContent)).toEqual([
       "https://team.acme.test/pair?email=ada%40acme.test",
       "https://team.acme.test/pair?email=bob%40acme.test",
@@ -534,7 +535,7 @@ describe("inviting several people", () => {
     await paste(emailField(), "a@acme.test b@acme.test c@acme.test d@acme.test");
     expect(seatCard("Free").disabled).toBe(true);
     expect(seatCard("Premium").checked).toBe(true);
-    expect(dialog().textContent).toContain("Only 3 free seat(s) left. Remove 1 address(es), or pick Premium.");
+    expect(dialog().textContent).toContain("Free has room for 3 more. Remove 1 of these addresses, or pick Premium.");
     await click(button("Remove d@acme.test"));
     expect(seatCard("Free").disabled).toBe(false);
     expect(seatCard("Free").checked).toBe(true);

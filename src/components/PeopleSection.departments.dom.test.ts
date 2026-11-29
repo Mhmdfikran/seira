@@ -79,7 +79,7 @@ describe("the people list", () => {
     await click(button("Change", dialog()));
     await click(radio("Chosen departments"));
     await click(dialog().querySelector('[data-invite-item="Sales"] input')!);
-    await click(button("Send 1 invite(s)", dialog()));
+    await click(button("Send 1 invite", dialog()));
     expect(writes()).toEqual(["/api/department-access", "/api/config"]);
     expect(JSON.parse(fixture.calls.find((call) => call.path === "/api/department-access" && call.init)!.init!.body!)).toEqual({ entry: "ada@acme.test", access: { departments: [{ name: "Sales", level: "chat" }], bots: [] } });
     await click(button("Done", dialog()));

@@ -37,6 +37,11 @@ const CARD = "flex min-w-0 flex-col gap-0.5 rounded-lg border p-3 text-[13px]";
 
 interface Sent { entry: string; link: string }
 
+function sendLabel(count: number): string {
+  if (count === 0) return t("invite.send");
+  return count === 1 ? t("invite.sendOne") : t("invite.sendMany", { count });
+}
+
 function SentRow({ sent }: { sent: Sent }) {
   const { state, copy } = useCopyFeedback(sent.link);
   return (
@@ -56,7 +61,7 @@ function SentRow({ sent }: { sent: Sent }) {
 function CopyAll({ sent }: { sent: Sent[] }) {
   const { state, copy } = useCopyFeedback(sent.map((item) => `${item.entry} — ${item.link}`).join("\n"));
   return (
-    <button type="button" onClick={copy} className="ui-button self-start">
+    <button type="button" onClick={copy} className="ui-button me-auto">
       {state === "copied" ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
       {t(state === "copied" ? "people.copied" : "invite.copyAll")}
     </button>
@@ -249,7 +254,7 @@ function InviteBody({ onClose, onDone, preset, edit }: Omit<InviteDialogProps, "
 
   const reasonFor = (committed: InviteChip[], all: InviteChip[]): string | null => {
     const invalid = committed.filter((chip) => chip.state === "invalid").length;
-    if (invalid) return t("invite.emails.fixInvalid", { count: invalid });
+    if (invalid) return invalid === 1 ? t("invite.emails.fixInvalidOne") : t("invite.emails.fixInvalidMany", { count: invalid });
     if (!newEntries(all).length) return t(all.length > 0 && all.every((chip) => chip.state === "listed") ? "invite.emails.allListed" : "invite.emails.needOne");
     if (seat.kind === "choose" && seatChoice === "premium") return t("invite.seat.needKey");
     if (seat.kind === "choose" && !seat.freeFits) return t("invite.seat.freeShort", { left: seat.freeLeft, extra: seat.extra });
@@ -326,7 +331,7 @@ function InviteBody({ onClose, onDone, preset, edit }: Omit<InviteDialogProps, "
     : presetBots.length === 1 && !presetDepartments.length
       ? state.bots.find((bot) => bot.id === presetBots[0])?.name
       : undefined;
-  const title = sent ? t("invite.readyCount", { count: sent.length }) : edit ? t("people.access.change") : presetName ? t("invite.titleManyTo", { name: presetName }) : t("invite.titleMany");
+  const title = sent ? (sent.length === 1 ? t("invite.readyOne") : t("invite.readyMany", { count: sent.length })) : edit ? t("people.access.change") : presetName ? t("invite.titleManyTo", { name: presetName }) : t("invite.titleMany");
   const subtitle = edit && !sent ? (edit.entry.startsWith("@") ? t("people.everyoneAt", { domain: edit.entry.slice(1) }) : edit.entry) : undefined;
   const optionsOff = !loaded || choices === null;
 
@@ -393,9 +398,11 @@ function InviteBody({ onClose, onDone, preset, edit }: Omit<InviteDialogProps, "
                   <span className="sr-only">{t("people.plan.newTab")}</span>
                 </a>
               </li>
-              <li className="flex flex-col gap-1.5">
-                {t("invite.seat.step2")}
-                <KeyField id="invite-plan-key" onSaved={(next) => { planChanged.current = true; setPlan(next); }} />
+              <li>
+                <div className="flex flex-col gap-1.5">
+                  {t("invite.seat.step2")}
+                  <KeyField id="invite-plan-key" onSaved={(next) => { planChanged.current = true; setPlan(next); }} />
+                </div>
               </li>
             </ol>
           )}
@@ -414,12 +421,12 @@ function InviteBody({ onClose, onDone, preset, edit }: Omit<InviteDialogProps, "
         {sent ? (
           <>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+              <p className="mb-3 text-[12px] leading-relaxed text-ink-secondary">{t("invite.sendHint")}</p>
               <ul className="flex flex-col gap-2">{sent.map((item) => <SentRow key={item.entry} sent={item} />)}</ul>
-              {sent.length > 1 && <div className="mt-3 flex"><CopyAll sent={sent} /></div>}
-              <p className="mt-3 text-[12px] leading-relaxed text-ink-secondary">{t("invite.sendHint")}</p>
               <p role="status" data-invite-summary className="mt-3 text-[13px] leading-relaxed text-ink-secondary">{summary}</p>
             </div>
             <footer className="flex flex-wrap items-center justify-end gap-2 px-5 pb-4">
+              {sent.length > 1 && <CopyAll sent={sent} />}
               <button type="button" className="ui-button ui-button-primary" onClick={close}>{t("common.done")}</button>
             </footer>
           </>
@@ -507,7 +514,7 @@ function InviteBody({ onClose, onDone, preset, edit }: Omit<InviteDialogProps, "
               {reason && <p role="status" data-invite-reason dir="auto" className="me-auto min-w-0 flex-1 basis-48 text-[12px] leading-relaxed text-ink-secondary">{reason}</p>}
               <button type="button" className="ui-button" onClick={close}>{t("common.cancel")}</button>
               <button type={edit ? "submit" : "button"} onClick={edit ? undefined : () => void submit()} disabled={busy || !loaded || reason !== null} className="ui-button ui-button-primary">
-                {busy && <Loader2 size={13} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}{edit ? t("common.save") : t("invite.send", { count: entries.length })}
+                {busy && <Loader2 size={13} aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}{edit ? t("common.save") : sendLabel(entries.length)}
               </button>
             </footer>
           </>,
