@@ -171,6 +171,7 @@ export function createShareComputer(deps: ShareComputerDeps): ShareComputer {
     const wasEnabled = deps.enabled();
     const giveUp = async (reason: ShareProblem): Promise<ShareSnapshot> => {
       problem = reason;
+      starting = false;
       await teardown();
       if (!wasEnabled) deps.setEnabled(false);
       return snapshot();

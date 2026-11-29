@@ -65,5 +65,3 @@ it("shows a plain sentence, with no technical word, when the phone connection is
   await show({ desktop: true, here: true, admin: true, cloud: false });
   expect(host.querySelector("[data-share-problem]")?.textContent).toBe("Phone access is using the connection. Turn it off, then turn on sharing.");
 });
-  expect(host.querySelector("[data-people-section]")).toBeNull();
-});

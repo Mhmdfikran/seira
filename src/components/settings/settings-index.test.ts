@@ -25,7 +25,7 @@ const PEOPLE = {
 
 describe("the pages", () => {
   it("lists the place's pages, then Your account, then This app, in one fixed order", () => {
-    expect(ids(fullContext())).toEqual([...PLACE_PAGES, "account", "plan", "app", "general", "appearance"]);
+    expect(ids(fullContext())).toEqual([...PLACE_PAGES, "people", "account", "plan", "app", "general", "appearance"]);
   });
 
   it.each(Object.entries(PEOPLE))("keeps the same place pages, in the same order, for %s", (who, ctx) => {
@@ -115,6 +115,7 @@ describe("the pages", () => {
     expect(ids(fullContext({ desktop: true, here: false, admin: true, cloud: false }))).toContain("people");
     expect(ids(fullContext({ desktop: true, here: true, admin: true, cloud: false }))).toContain("people");
     expect(ids(fullContext({ desktop: true, here: true, admin: false, cloud: false }))).not.toContain("people");
+    expect(ids(fullContext({ desktop: true, here: true, admin: true, cloud: false, advanced: false }))).not.toContain("people");
     expect(ids(fullContext({ desktop: true, here: false, admin: false, cloud: false }))).not.toContain("people");
   });
 

@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 const ENV = { SEIRA_CONTROL_PLANE_URL: "https://accounts.example.test" } as NodeJS.ProcessEnv;
-const ADDRESS = "https://c-abc123.seira.run";
+const ADDRESS = "https://c-a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1.seira.run";
 
 async function signedIn(dir: string, withAddress: boolean): Promise<void> {
   await openTunnelCredentials(dir).update((current) => {
