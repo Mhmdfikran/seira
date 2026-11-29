@@ -35,8 +35,10 @@ export interface ShareSnapshot {
 }
 
 export class ShareAccountError extends Error {
-  constructor(readonly code: "unavailable" | "codeWrong" | "email", message: string) {
+  readonly code: "unavailable" | "codeWrong" | "email";
+  constructor(code: "unavailable" | "codeWrong" | "email", message: string) {
     super(message);
+    this.code = code;
   }
 }
 

@@ -3,8 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { COMPANION_ACCOUNT_EMAIL_FIELD } from "../electron/companion-account-documents.mjs";
-import { withManagedCompanionTunnelAccess } from "../electron/managed-companion-tunnel.mjs";
 import { createShareComputer, type ShareComputerDeps } from "./share-computer-runtime.ts";
 import { openTunnelCredentials, type RunningTunnel, type TunnelAccount } from "./tunnel.ts";
 
@@ -18,9 +16,9 @@ const ADDRESS = "https://c-a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1.seira.run";
 
 async function signedIn(dir: string, withAddress: boolean): Promise<void> {
   await openTunnelCredentials(dir).update((current) => {
-    const next = { ...current, [COMPANION_ACCOUNT_EMAIL_FIELD]: "owner@example.test" };
+    const next = { ...current, companionAccountEmail: "owner@example.test" };
     return withAddress
-      ? withManagedCompanionTunnelAccess(next, { endpoint: { url: ADDRESS }, connectorToken: "t".repeat(64) })
+      ? { ...next, managedCompanionEndpointUrl: ADDRESS, managedCompanionConnectorToken: "t".repeat(64), managedCompanionOriginVersion: 2 }
       : next;
   });
 }
@@ -53,7 +51,7 @@ function setup(over: { enabled?: boolean; portFree?: boolean; email?: boolean; a
     return running;
   });
   const account = vi.fn(() => fakeAccount(dir));
-  const deps = {
+  const deps: ShareComputerDeps & { seams: NonNullable<ShareComputerDeps["seams"]> } = {
     dataDir: dir,
     env: over.env ?? ENV,
     enabled: () => state.enabled,
@@ -62,7 +60,7 @@ function setup(over: { enabled?: boolean; portFree?: boolean; email?: boolean; a
     closeListener: vi.fn(async () => undefined),
     signOutMembers: vi.fn(),
     seams: { startTunnel: startTunnel as never, account, binary: () => "/bin/cloudflared", guardian: () => "/guardian.js", originPortFree: async () => over.portFree ?? true, startWaitMs: 50 },
-  } satisfies ShareComputerDeps;
+  };
   const ready = (async () => {
     if (over.email !== false) await signedIn(dir, over.address !== false);
   })();

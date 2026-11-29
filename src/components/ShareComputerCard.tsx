@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Check, Copy, X } from "lucide-react";
 import { useCopyFeedback } from "@/lib/copy-text";
-import { t, type LocaleKey } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
+import type { LocaleKey } from "@/locales";
 import { shareAccountProblem, type ShareAccountProblem, type ShareComputerControls, type ShareProblem } from "@/lib/share-computer";
 import { SETTINGS_INPUT, SettingRow, SettingsFormFoot, SettingsGroup, SettingsRows } from "./SettingsPrimitives";
 
