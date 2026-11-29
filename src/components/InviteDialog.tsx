@@ -421,7 +421,7 @@ function InviteBody({ onClose, onDone, preset, edit }: Omit<InviteDialogProps, "
         {sent ? (
           <>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
-              <p className="mb-3 text-[12px] leading-relaxed text-ink-secondary">{t("invite.sendHint")}</p>
+              <p className="mb-3 text-[12px] leading-relaxed text-ink-secondary">{t(sent.length > 1 ? "invite.sendHintMany" : "invite.sendHint")}</p>
               <ul className="flex flex-col gap-2">{sent.map((item) => <SentRow key={item.entry} sent={item} />)}</ul>
               <p role="status" data-invite-summary className="mt-3 text-[13px] leading-relaxed text-ink-secondary">{summary}</p>
             </div>

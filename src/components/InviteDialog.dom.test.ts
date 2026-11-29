@@ -509,6 +509,7 @@ describe("inviting several people", () => {
     await paste(emailField(), "ada@acme.test bob@acme.test");
     await send();
     expect(dialog().querySelector("h2")!.textContent).toBe("2 invites ready");
+    expect(dialog().textContent).toContain("Send each person their own link yourself");
     expect([...dialog().querySelectorAll("[data-invite-sent] code")].map((node) => node.textContent)).toEqual([
       "https://team.acme.test/pair?email=ada%40acme.test",
       "https://team.acme.test/pair?email=bob%40acme.test",

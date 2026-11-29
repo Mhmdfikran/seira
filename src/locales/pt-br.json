@@ -4589,6 +4589,7 @@
   "invite.summary.viewDepartments": "Ela pode ver os bots em {names}, mas não pode enviar mensagens.",
   "invite.folderWarning": "Os bots em {departments} podem abrir arquivos fora das próprias pastas, então esta pessoa pode ver esse conteúdo nas respostas.",
   "invite.sendHint": "Envie este link você mesmo, por chat ou e-mail. Ela entra com um código enviado ao endereço dela.",
+  "invite.sendHintMany": "Envie a cada pessoa o próprio link, por chat ou e-mail. Cada uma entra com um código enviado ao endereço dela.",
   "invite.titleMany": "Convidar pessoas",
   "invite.titleManyTo": "Convidar pessoas para {name}",
   "invite.lede": "Cada pessoa recebe um link e entra com um código enviado ao endereço dela.",
