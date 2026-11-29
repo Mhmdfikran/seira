@@ -13,15 +13,21 @@ const fixture = vi.hoisted(() => ({
   members: [] as string[],
   grantError: null as string | null,
   bots: [] as Array<Record<string, unknown>>,
+  plan: null as unknown,
+  keyResult: null as unknown,
+  configError: null as string | null,
 }));
 vi.mock("@/state/store", () => ({
   useStore: () => ({ state: { bots: fixture.bots, config: null }, dispatch: () => {} }),
   api: async (path: string, init?: { method?: string; body?: string }) => {
     fixture.calls.push({ path, init });
     if (path === "/api/config" && init?.method === "PUT") {
+      if (fixture.configError) throw new Error(fixture.configError);
       fixture.members = (JSON.parse(init.body!) as { signIn: { members: string[] } }).signIn.members;
       return {};
     }
+    if (path === "/api/people/plan/key") return fixture.keyResult;
+    if (path === "/api/people/plan") return fixture.plan;
     if (path === "/api/config") return { signIn: { admins: ["boss@acme.test"], members: fixture.members } };
     if (path === "/api/department-access" && init?.method === "PUT") {
       if (fixture.grantError) throw new Error(fixture.grantError);
@@ -69,10 +75,26 @@ const emailField = () => dialog().querySelector<HTMLInputElement>("input[dir=aut
 
 const onClose = vi.fn();
 const onDone = vi.fn();
-async function show(props: Partial<Parameters<typeof InviteDialog>[0]> = {}) {
+async function showCollapsed(props: Partial<Parameters<typeof InviteDialog>[0]> = {}) {
   await act(async () => { root.render(createElement(InviteDialog, { open: true, onClose, onDone, ...props })); });
   await settle();
 }
+async function show(props: Partial<Parameters<typeof InviteDialog>[0]> = {}) {
+  await showCollapsed(props);
+  if (!props.edit && !props.preset) await click(button("Change"));
+}
+const sendButton = () => [...dialog().querySelectorAll("button")].find((node) => /^Send \d+ invite/.test(node.textContent?.trim() ?? ""))!;
+const send = () => click(sendButton());
+const paste = (input: HTMLInputElement, text: string) => act(async () => {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { getData: () => text } });
+  input.dispatchEvent(event);
+});
+const chipList = () => [...dialog().querySelectorAll("[data-invite-chip]")].map((node) => [node.getAttribute("data-invite-chip"), node.querySelector("span")!.textContent]);
+const reason = () => dialog().querySelector("[data-invite-reason]")?.textContent ?? null;
+const seatCards = () => [...dialog().querySelectorAll<HTMLInputElement>('[data-invite-seat="choose"] input[type=radio]')];
+const seatCard = (label: string) => seatCards().find((node) => node.closest("label")!.textContent!.startsWith(label))!;
+const FREE_PLAN = { applies: true, plan: "free", people: 2, limit: 5, full: false, joined: [], key: null, upgradeUrl: "https://upgrade.example/premium" };
 
 beforeEach(() => {
   vi.stubGlobal("fetch", async () => ({ ok: false, json: async () => null }));
@@ -80,6 +102,9 @@ beforeEach(() => {
   fixture.people = {};
   fixture.members = [];
   fixture.grantError = null;
+  fixture.plan = null;
+  fixture.keyResult = null;
+  fixture.configError = null;
   fixture.bots = [
     { id: "ani", name: "Ani", section: "Sales", onlyPeopleAdded: true },
     { id: "sup", name: "Support", section: "Finance" },
@@ -100,7 +125,7 @@ afterEach(() => {
 describe("the invite dialog", () => {
   it("AC-17 offers the whole team, chosen departments and chosen bots, with the whole team picked", async () => {
     await show();
-    expect(dialog().querySelector("h2")!.textContent).toBe("Invite someone");
+    expect(dialog().querySelector("h2")!.textContent).toBe("Invite people");
     expect(dialog().querySelector("legend")!.textContent).toBe("Access");
     expect([...dialog().querySelectorAll<HTMLInputElement>('fieldset input[type="radio"]')].map((node) => kindLabel(node.closest("label")!))).toEqual(["Whole team", "Chosen departments", "Chosen bots"]);
     expect(radio("Whole team").checked).toBe(true);
@@ -231,7 +256,7 @@ describe("the invite dialog", () => {
     expect(dialog().textContent).not.toContain("Inviting adds this person");
     await tick("ani");
     expect(note("Inviting adds this person to the people who can use Ani.")).toHaveLength(1);
-    await click(button("Invite"));
+    await send();
     expect(body("/api/department-access")).toEqual({ entry: "ada@acme.test", access: { departments: [], bots: [{ id: "ani", level: "chat" }, { id: "sup", level: "chat" }] }, admitBots: true });
   });
 
@@ -243,7 +268,7 @@ describe("the invite dialog", () => {
     await tick("ani");
     expect(note("To give access to Ani, invite each person by their own address.")).toHaveLength(1);
     expect(dialog().textContent).not.toContain("Inviting adds this person");
-    await click(button("Invite"));
+    await send();
     expect(writes()).toEqual([]);
     expect(dialog().querySelector("[role=alert]")!.textContent).toBe("To give access to Ani, invite each person by their own address.");
   });
@@ -254,11 +279,11 @@ describe("the invite dialog", () => {
     await click(radio("Chosen bots"));
     await tick("ani");
     await choose(level("ani")!, "view");
-    await click(button("Invite"));
+    await send();
     expect(writes()).toEqual(["/api/department-access", "/api/config"]);
     expect(body("/api/department-access")).toEqual({ entry: "ada@acme.test", access: { departments: [], bots: [{ id: "ani", level: "view" }] }, admitBots: true });
     expect(body("/api/config")).toEqual({ signIn: { admins: ["boss@acme.test"], members: ["ada@acme.test"] } });
-    expect(dialog().querySelector("h2")!.textContent).toBe("Invite ready");
+    expect(dialog().querySelector("h2")!.textContent).toBe("1 invite(s) ready");
     expect(dialog().querySelector("code")!.textContent).toBe("https://team.acme.test/pair?email=ada%40acme.test");
     expect(dialog().textContent).toContain("Send this link to them yourself, by chat or email. They sign in with a code sent to their address.");
     expect(dialog().textContent).not.toContain("only the owner of that address");
@@ -276,7 +301,7 @@ describe("the invite dialog", () => {
     await tick("Finance");
     await tick("general");
     await choose(level("Finance")!, "view");
-    await click(button("Invite"));
+    await send();
     expect(body("/api/department-access").access).toEqual({ departments: [{ name: "", level: "chat" }, { name: "Finance", level: "view" }], bots: [] });
   });
 
@@ -284,7 +309,7 @@ describe("the invite dialog", () => {
     await show();
     await type(emailField(), "boss2@acme.test");
     await click(button("Admin"));
-    await click(button("Invite"));
+    await send();
     expect(writes()).toEqual(["/api/config"]);
     expect(body("/api/config")).toEqual({ signIn: { admins: ["boss@acme.test", "boss2@acme.test"], members: [] } });
   });
@@ -293,18 +318,18 @@ describe("the invite dialog", () => {
     fixture.people = { "ada@acme.test": { departments: [{ name: "Sales", level: "chat" }], bots: [] } };
     await show();
     await type(emailField(), "ada@acme.test");
-    await click(button("Invite"));
+    await send();
     expect(writes()).toEqual(["/api/department-access", "/api/config"]);
     expect(body("/api/department-access")).toEqual({ entry: "ada@acme.test", access: null });
   });
 
   it("starts with nothing saved when the address or the pick is missing, and says what to fix", async () => {
     await show();
-    await click(button("Invite"));
-    expect(dialog().querySelector("[role=alert]")!.textContent).toBe("Enter an email address, or @domain for everyone at that domain.");
+    expect(sendButton().disabled).toBe(true);
+    expect(reason()).toBe("Add at least one email address.");
     await type(emailField(), "ada@acme.test");
     await click(radio("Chosen bots"));
-    await click(button("Invite"));
+    await send();
     expect(dialog().querySelector("[role=alert]")!.textContent).toBe("Pick at least one bot.");
     expect(writes()).toEqual([]);
   });
@@ -315,10 +340,10 @@ describe("the invite dialog", () => {
     await type(emailField(), "ada@acme.test");
     await click(radio("Chosen bots"));
     await tick("ani");
-    await click(button("Invite"));
+    await send();
     expect(dialog().querySelector("[role=alert]")!.textContent).toBe("That bot does not exist.");
     expect(writes()).toEqual(["/api/department-access"]);
-    expect(dialog().querySelector("h2")!.textContent).toBe("Invite someone");
+    expect(dialog().querySelector("h2")!.textContent).toBe("Invite people");
   });
 
   it("AC-20 opens with the department of the menu ticked", async () => {
@@ -338,15 +363,15 @@ describe("the invite dialog", () => {
 
   it("puts the name of a single department or bot in the title", async () => {
     await show({ preset: { departments: ["Sales"] } });
-    expect(dialog().querySelector("h2")!.textContent).toBe("Invite someone to Sales");
+    expect(dialog().querySelector("h2")!.textContent).toBe("Invite people to Sales");
     await show({ preset: { departments: [""] } });
-    expect(dialog().querySelector("h2")!.textContent).toBe("Invite someone to General");
+    expect(dialog().querySelector("h2")!.textContent).toBe("Invite people to General");
     await show({ preset: { bots: ["sup"] } });
-    expect(dialog().querySelector("h2")!.textContent).toBe("Invite someone to Support");
+    expect(dialog().querySelector("h2")!.textContent).toBe("Invite people to Support");
     await show({ preset: { departments: ["Sales", "Finance"] } });
-    expect(dialog().querySelector("h2")!.textContent).toBe("Invite someone");
+    expect(dialog().querySelector("h2")!.textContent).toBe("Invite people");
     await show({ preset: { bots: ["ani", "sup"] } });
-    expect(dialog().querySelector("h2")!.textContent).toBe("Invite someone");
+    expect(dialog().querySelector("h2")!.textContent).toBe("Invite people");
     await show({ edit: { entry: "ada@acme.test", grant: { departments: [], bots: [{ id: "ani", level: "view" }] } }, preset: { bots: ["ani"] } });
     expect(dialog().querySelector("h2")!.textContent).toBe("Change access");
   });
@@ -354,8 +379,8 @@ describe("the invite dialog", () => {
   it("keeps the plain title after the invite is ready", async () => {
     await show({ preset: { departments: ["Sales"] } });
     await type(emailField(), "ada@acme.test");
-    await click(button("Invite"));
-    expect(dialog().querySelector("h2")!.textContent).toBe("Invite ready");
+    await send();
+    expect(dialog().querySelector("h2")!.textContent).toBe("1 invite(s) ready");
   });
 
   describe("scrolling to the preset", () => {
@@ -419,5 +444,226 @@ describe("changing a person's access", () => {
     expect(dialog().textContent).toContain("everyone at acme.test");
     expect(radio("Chosen departments").checked).toBe(true);
     expect(dialog().textContent).toContain("This person has both departments and bots.");
+  });
+});
+
+describe("inviting several people", () => {
+  const ADDRESSES = "ada@acme.test, bob@acme.test; cici@acme.test\ndodo@acme.test eko@acme.test";
+
+  it("seats AC-01 turns typed and pasted addresses into chips, whatever separates them", async () => {
+    await show();
+    await paste(emailField(), ADDRESSES);
+    expect(chipList()).toEqual(["ada", "bob", "cici", "dodo", "eko"].map((name) => ["new", `${name}@acme.test`]));
+    await type(emailField(), "fifi@acme.test,");
+    expect(chipList()).toHaveLength(6);
+    expect(emailField().value).toBe("");
+    expect(sendButton().textContent).toContain("Send 6 invite(s)");
+  });
+
+  it("seats AC-01 commits the text on blur and removes the last chip on Backspace", async () => {
+    await show();
+    await type(emailField(), "ada@acme.test");
+    await act(async () => { emailField().dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+    expect(chipList()).toEqual([["new", "ada@acme.test"]]);
+    await act(async () => { emailField().dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true })); });
+    expect(chipList()).toEqual([]);
+  });
+
+  it("seats AC-02 marks an address that is not an email and keeps the send button off with the reason", async () => {
+    await show();
+    await paste(emailField(), "ada@acme.test nope");
+    expect(chipList()).toEqual([["new", "ada@acme.test"], ["invalid", "nope"]]);
+    expect(dialog().querySelector('[data-invite-chip="invalid"]')!.textContent).toContain("Not an email address");
+    expect(sendButton().disabled).toBe(true);
+    expect(reason()).toBe("Fix or remove the 1 address(es) marked in red.");
+    await click(button("Remove nope"));
+    expect(sendButton().disabled).toBe(false);
+    expect(reason()).toBeNull();
+  });
+
+  it("seats AC-03 shows an address once, marks one already invited, and leaves it out of the send", async () => {
+    await show();
+    await paste(emailField(), "ada@acme.test ADA@acme.test boss@acme.test");
+    expect(chipList()).toEqual([["new", "ada@acme.test"], ["listed", "boss@acme.test"]]);
+    expect(dialog().querySelector('[data-invite-chip="listed"]')!.textContent).toContain("Already invited");
+    expect(sendButton().textContent).toContain("Send 1 invite(s)");
+    await click(button("Remove ada@acme.test"));
+    expect(sendButton().disabled).toBe(true);
+    expect(reason()).toBe("Everyone here is already invited.");
+  });
+
+  it("seats AC-04 saves every address in one sign-in list change", async () => {
+    await show();
+    await paste(emailField(), ADDRESSES);
+    await send();
+    expect(writes()).toEqual(["/api/config"]);
+    expect(body("/api/config")).toEqual({ signIn: { admins: ["boss@acme.test"], members: ["ada", "bob", "cici", "dodo", "eko"].map((name) => `${name}@acme.test`) } });
+  });
+
+  it("seats AC-05 shows one link for each address and a Copy all control", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    await show();
+    await paste(emailField(), "ada@acme.test bob@acme.test");
+    await send();
+    expect(dialog().querySelector("h2")!.textContent).toBe("2 invite(s) ready");
+    expect([...dialog().querySelectorAll("[data-invite-sent] code")].map((node) => node.textContent)).toEqual([
+      "https://team.acme.test/pair?email=ada%40acme.test",
+      "https://team.acme.test/pair?email=bob%40acme.test",
+    ]);
+    await click(button("Copy all links"));
+    expect(writeText).toHaveBeenCalledWith("ada@acme.test — https://team.acme.test/pair?email=ada%40acme.test\nbob@acme.test — https://team.acme.test/pair?email=bob%40acme.test");
+    await click(button("Done"));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("seats AC-06 offers Free and Premium on the free plan, and says how many free seats are left", async () => {
+    fixture.plan = FREE_PLAN;
+    await show();
+    expect(dialog().textContent).toContain("Seat");
+    expect(seatCards().map((node) => node.closest("label")!.textContent)).toEqual([expect.stringContaining("3 of 5 free seats left"), expect.stringContaining("Unlimited people")]);
+    expect(seatCard("Free").checked).toBe(true);
+    await paste(emailField(), "ada@acme.test");
+    expect(sendButton().disabled).toBe(false);
+  });
+
+  it("seats AC-07 turns Free off when the addresses need more seats than are left, and says how many to remove", async () => {
+    fixture.plan = FREE_PLAN;
+    await show();
+    await paste(emailField(), "a@acme.test b@acme.test c@acme.test d@acme.test");
+    expect(seatCard("Free").disabled).toBe(true);
+    expect(seatCard("Premium").checked).toBe(true);
+    expect(dialog().textContent).toContain("Only 3 free seat(s) left. Remove 1 address(es), or pick Premium.");
+    await click(button("Remove d@acme.test"));
+    expect(seatCard("Free").disabled).toBe(false);
+    expect(seatCard("Free").checked).toBe(true);
+  });
+
+  it("seats AC-07 defaults to Premium when no free seat is left", async () => {
+    fixture.plan = { ...FREE_PLAN, people: 5, full: true };
+    await show();
+    expect(seatCard("Premium").checked).toBe(true);
+    expect(dialog().textContent).toContain("All 5 free seats are taken");
+  });
+
+  it("seats AC-08 asks for a Premium key when Premium is chosen, and keeps send off with the reason", async () => {
+    fixture.plan = FREE_PLAN;
+    await show();
+    await paste(emailField(), "ada@acme.test");
+    await click(seatCard("Premium"));
+    const link = dialog().querySelector<HTMLAnchorElement>("[data-invite-premium] a")!;
+    expect(link.getAttribute("href")).toBe("https://upgrade.example/premium");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(dialog().querySelector("#invite-plan-key")).not.toBeNull();
+    expect(sendButton().disabled).toBe(true);
+    expect(reason()).toBe("Paste your Premium key to send these invites.");
+  });
+
+  it("seats AC-09 shows the seat as Premium and turns send on once the key is saved", async () => {
+    fixture.plan = FREE_PLAN;
+    fixture.keyResult = { ...FREE_PLAN, plan: "premium", key: { state: "active", source: "settings", endsOn: "2027-06-30", daysLeft: 200 } };
+    await show();
+    await paste(emailField(), "ada@acme.test");
+    await click(seatCard("Premium"));
+    await type(dialog().querySelector<HTMLInputElement>("#invite-plan-key")!, "KEY-123");
+    await click(button("Save"));
+    expect(body("/api/people/plan/key")).toEqual({ key: "KEY-123" });
+    expect(seatCards()).toHaveLength(0);
+    expect(dialog().querySelector('[data-invite-seat="included"]')!.textContent).toContain("Premium");
+    expect(sendButton().disabled).toBe(false);
+    await send();
+    await click(button("Done"));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("seats AC-09 tells the page about a saved key when the dialog is closed without sending", async () => {
+    fixture.plan = FREE_PLAN;
+    fixture.keyResult = { ...FREE_PLAN, plan: "premium", key: { state: "active", source: "settings", endsOn: "2027-06-30", daysLeft: 200 } };
+    await show();
+    await click(seatCard("Premium"));
+    await type(dialog().querySelector<HTMLInputElement>("#invite-plan-key")!, "KEY-123");
+    await click(button("Save"));
+    await click(button("Cancel"));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("seats AC-10 shows the monthly price on the Premium option", async () => {
+    fixture.plan = { ...FREE_PLAN, premiumPrice: { amount: 79000, currency: "IDR", interval: "month" } };
+    await show();
+    expect(seatCard("Premium").closest("label")!.textContent).toContain("Rp79.000 / month");
+    expect(seatCard("Free").closest("label")!.textContent).toContain("Rp0");
+  });
+
+  it("seats AC-11 shows Premium without a price when the price is unknown", async () => {
+    fixture.plan = FREE_PLAN;
+    await show();
+    const text = seatCard("Premium").closest("label")!.textContent!;
+    expect(text).toContain("Unlimited people");
+    expect(text).not.toContain("Rp");
+    await paste(emailField(), "ada@acme.test");
+    expect(sendButton().disabled).toBe(false);
+  });
+
+  it("seats AC-12 shows the seat as included on Premium and on an unlimited licence, with no choice", async () => {
+    fixture.plan = { ...FREE_PLAN, plan: "premium", people: 9, key: { state: "active", source: "settings", endsOn: "2027-06-30", daysLeft: 200 } };
+    await show();
+    expect(seatCards()).toHaveLength(0);
+    expect(dialog().querySelector('[data-invite-seat="included"]')!.textContent).toContain("Ends");
+    await paste(emailField(), "a@acme.test b@acme.test c@acme.test d@acme.test e@acme.test f@acme.test");
+    expect(sendButton().disabled).toBe(false);
+    fixture.plan = { ...FREE_PLAN, plan: "unlimited" };
+    await act(async () => { root.render(null); });
+    await show();
+    expect(seatCards()).toHaveLength(0);
+    expect(dialog().querySelector('[data-invite-seat="included"]')!.textContent).toBe("Unlimited people");
+  });
+
+  it("seats AC-13 shows no Seat section where the place does not decide who signs in", async () => {
+    fixture.plan = { ...FREE_PLAN, applies: false };
+    await show();
+    expect(dialog().textContent).not.toContain("Seat");
+    expect(dialog().querySelector("[data-invite-seat]")).toBeNull();
+    await paste(emailField(), "ada@acme.test");
+    expect(sendButton().disabled).toBe(false);
+  });
+
+  it("seats AC-14 shows the error and keeps every address when the save is refused", async () => {
+    fixture.configError = "The list could not be saved.";
+    await show();
+    await paste(emailField(), "ada@acme.test bob@acme.test");
+    await send();
+    expect(dialog().querySelector("[role=alert]")!.textContent).toBe("The list could not be saved.");
+    expect(chipList()).toEqual([["new", "ada@acme.test"], ["new", "bob@acme.test"]]);
+    expect(dialog().querySelector("h2")!.textContent).toBe("Invite people");
+    expect(sendButton().disabled).toBe(false);
+  });
+
+  it("seats AC-15 applies the role and the access to every address", async () => {
+    await show();
+    await paste(emailField(), "ada@acme.test bob@acme.test");
+    await click(radio("Chosen bots"));
+    await tick("ani");
+    await choose(level("ani")!, "view");
+    await send();
+    const grants = fixture.calls.filter((call) => call.path === "/api/department-access" && call.init?.method === "PUT").map((call) => JSON.parse(call.init!.body!));
+    expect(grants).toEqual(["ada@acme.test", "bob@acme.test"].map((entry) => ({ entry, access: { departments: [], bots: [{ id: "ani", level: "view" }] }, admitBots: true })));
+    expect(writes()).toEqual(["/api/department-access", "/api/department-access", "/api/config"]);
+  });
+
+  it("seats AC-15 gives every address the admin role", async () => {
+    await show();
+    await paste(emailField(), "ada@acme.test bob@acme.test");
+    await click(button("Admin"));
+    await send();
+    expect(body("/api/config")).toEqual({ signIn: { admins: ["boss@acme.test", "ada@acme.test", "bob@acme.test"], members: [] } });
+  });
+
+  it("starts with the access folded to one line and opens it on Change", async () => {
+    await showCollapsed();
+    expect(dialog().querySelector("[data-invite-access-line]")!.textContent).toBe("Whole team");
+    expect(dialog().querySelector("fieldset")).toBeNull();
+    await click(button("Change"));
+    expect(radio("Whole team").checked).toBe(true);
   });
 });

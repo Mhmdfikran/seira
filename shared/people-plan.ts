@@ -35,6 +35,13 @@ export interface JoinedPerson {
   devices: number;
 }
 
+/** The monthly Premium price in rupiah, as the Cloud site publishes it. */
+export interface PremiumPrice {
+  amount: number;
+  currency: "IDR";
+  interval: "month";
+}
+
 /** GET /api/people/plan: admins only. */
 export interface PeoplePlanStatus {
   /** False where the server does not decide who signs in (a Team Cloud, a hosted workspace, My Cloud). */
@@ -48,4 +55,6 @@ export interface PeoplePlanStatus {
   joined: JoinedPerson[];
   key: PremiumKeyStatus | null;
   upgradeUrl: string;
+  /** On the free plan, when the Cloud site answers in time. Absent otherwise. */
+  premiumPrice?: PremiumPrice;
 }

@@ -76,9 +76,10 @@ describe("the people list", () => {
   it("AC-01 opens the dialog, saves the access before the sign-in list, and lists the new access", async () => {
     await click(button("Invite"));
     await type(dialog().querySelector<HTMLInputElement>("input[dir=auto]")!, "ada@acme.test");
+    await click(button("Change", dialog()));
     await click(radio("Chosen departments"));
     await click(dialog().querySelector('[data-invite-item="Sales"] input')!);
-    await click(button("Invite", dialog()));
+    await click(button("Send 1 invite(s)", dialog()));
     expect(writes()).toEqual(["/api/department-access", "/api/config"]);
     expect(JSON.parse(fixture.calls.find((call) => call.path === "/api/department-access" && call.init)!.init!.body!)).toEqual({ entry: "ada@acme.test", access: { departments: [{ name: "Sales", level: "chat" }], bots: [] } });
     await click(button("Done", dialog()));
