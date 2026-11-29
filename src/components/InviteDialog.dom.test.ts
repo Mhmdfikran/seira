@@ -67,7 +67,7 @@ const note = (text: string) => [...dialog().querySelectorAll("[role=note]")].fil
 const item = (key: string) => dialog().querySelector<HTMLElement>(`[data-invite-item="${key}"]`)!;
 const tick = (key: string) => click(item(key).querySelector("input"));
 const level = (key: string) => item(key).querySelector<HTMLSelectElement>("select");
-const button = (label: string) => [...dialog().querySelectorAll("button")].find((node) => node.textContent?.trim() === label)!;
+const button = (label: string) => [...dialog().querySelectorAll("button")].find((node) => node.textContent?.trim() === label || node.getAttribute("aria-label") === label)!;
 const summary = () => dialog().querySelector("[data-invite-summary]")!.textContent;
 const writes = () => fixture.calls.filter((call) => call.init?.method === "PUT").map((call) => call.path);
 const body = (path: string) => JSON.parse(fixture.calls.find((call) => call.path === path && call.init?.method === "PUT")!.init!.body!);
@@ -227,6 +227,7 @@ describe("the invite dialog", () => {
 
   it("warns once about folders and about General, and says a bot shared with some people adds this person to them", async () => {
     await show();
+    await type(emailField(), "ada@acme.test");
     await click(radio("Chosen departments"));
     await tick("Sales");
     await tick("Finance");
