@@ -1,4 +1,5 @@
 // ~/.seira/config.json, with env vars overriding its credentials.
+import type { ShareComputerConfig } from "./share-computer.ts";
 import { readFileSync, existsSync, renameSync } from "node:fs";
 import { dataHome, ensurePrivateDir } from "./data-dir.ts";
 import { withDataLock } from "./data-lock.ts";
@@ -449,6 +450,7 @@ export interface AppConfig extends HelperConfig {
     phone?: "ios" | "android";
   };
   mcpServers?: Record<string, unknown>;
+  shareComputer?: ShareComputerConfig;
   language?: string; computerName?: string; botMemoryGb?: number | null;
   xai?: { key?: string; url?: string };
   mistral?: { key?: string };
