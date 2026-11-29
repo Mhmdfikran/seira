@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { Check, Copy, X } from "lucide-react";
 import { useCopyFeedback } from "@/lib/copy-text";
-import { t } from "@/lib/i18n";
+import { t, type LocaleKey } from "@/lib/i18n";
 import { shareAccountProblem, type ShareAccountProblem, type ShareComputerControls, type ShareProblem } from "@/lib/share-computer";
 import { SETTINGS_INPUT, SettingRow, SettingsFormFoot, SettingsGroup, SettingsRows } from "./SettingsPrimitives";
 
-const PROBLEM_KEY: Record<ShareProblem, string> = {
+const PROBLEM_KEY: Record<ShareProblem, LocaleKey> = {
   unavailable: "settings.share.problem.unavailable",
   busy: "settings.share.problem.busy",
   limit: "settings.share.problem.limit",
@@ -13,7 +13,7 @@ const PROBLEM_KEY: Record<ShareProblem, string> = {
   connector: "settings.share.problem.connector",
 };
 
-const ACCOUNT_KEY: Record<ShareAccountProblem, string> = {
+const ACCOUNT_KEY: Record<ShareAccountProblem, LocaleKey> = {
   email: "settings.share.account.email",
   codeFormat: "settings.share.account.codeFormat",
   codeWrong: "settings.share.account.codeWrong",
