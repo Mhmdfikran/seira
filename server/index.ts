@@ -526,6 +526,9 @@ import { mentionsGoalTag } from "../electron/legacy-names.mjs";
 import { repairLegacyHomePaths, repairMovedWorkspacePaths } from "./moved-paths-repair.ts";
 import { createCustomDomainVerifier, customDomainIpv4, normalizeCustomDomain } from "./custom-domain.ts";
 import { allowedScopes, createEmailSignIn, parseAllowList } from "./account-signin.ts";
+import { desktopShared } from "./share-computer.ts";
+import { createShareComputer, type ShareComputer } from "./share-computer-runtime.ts";
+import { createShareComputerRoutes } from "./routes/share-computer.ts";
 import { pairingLinkBase, signInMailTarget } from "./pairing-base.ts"; import { lanUrl, listenHost } from "./lan-address.ts"; import { createTailnetShare } from "./tailnet-listener.ts";
 import { ProviderAuthSessions } from "./provider-auth-sessions.ts";
 import {
@@ -797,7 +800,12 @@ const customDomainVerifier = createCustomDomainVerifier({ environmentId: ENVIRON
 const emailSignIn = createEmailSignIn({
   allow: signInAllowList,
   version: reportableServerVersion(),
+  seiraAccounts: () => desktopShared(DESKTOP_MANAGED, cfg),
 });
+/** On a shared desktop the page offers invites before the first person is listed. */
+const emailSignInOffered = (): boolean => emailSignIn.enabled() || (desktopShared(DESKTOP_MANAGED, cfg) && emailSignIn.ready?.() === true);
+let shareComputerRuntime: ShareComputer | null = null;
+const invitePublicUrl = (): string | null => shareComputerRuntime?.address() ?? publicUrl();
 function savedCustomDomain(): string | null {
   if (DESKTOP_MANAGED || !cfg.customDomain) return null;
   try { return normalizeCustomDomain(cfg.customDomain); }
@@ -806,7 +814,7 @@ function savedCustomDomain(): string | null {
 const currentPhoneRoutes = () => phoneRoutes({ publicUrl: publicUrl(), tailnetOrigin: tailnetShare.origin(), customDomain: savedCustomDomain(), extra: phoneRoutesFromEnv(process.env) }); ROUTES.push(createCompanionEndpointRoutes({ snapshot: () => ({ serverName: cfg.computerName || environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED }).label, endpoints: currentPhoneRoutes().endpoints, version: serverVersion() }) })); function publicUrl(): string | null { return savedCustomDomain() ?? FALLBACK_PUBLIC_URL ?? tailnetShare.origin() ?? lanUrl(PORT); }
 function customDomainStatus() {
   return {
-    customDomain: savedCustomDomain(), publicUrl: publicUrl(), fallbackUrl: FALLBACK_PUBLIC_URL,
+    customDomain: savedCustomDomain(), publicUrl: invitePublicUrl(), fallbackUrl: FALLBACK_PUBLIC_URL,
     supported: !DESKTOP_MANAGED, appPort: PORT, webhookPort: WEBHOOK_PORT,
     serverIpv4: DESKTOP_MANAGED ? null : customDomainIpv4(),
   };
@@ -11812,6 +11820,14 @@ const workspaceCopyAccess = { dataDir: DATA_DIR, appVersion: serverVersion(), re
 const workspaceBackupRoutes = createWorkspaceBackupRoutes(workspaceCopyAccess);
 let restartRequested = false;
 const cloudMoveRoutes = createCloudMoveRoutes();
+const shareComputer = shareComputerRuntime = createShareComputer({
+  dataDir: DATA_DIR, version: reportableServerVersion(), log: (line) => console.log(line),
+  enabled: () => desktopShared(DESKTOP_MANAGED, cfg),
+  setEnabled: (enabled) => { saveConfig({ shareComputer: { enabled } }); Object.assign(cfg, loadConfig()); },
+  openListener: openShareListener, closeListener: closeShareListener,
+  signOutMembers: () => { for (const session of sessions.list()) if (session.email) sessions.revoke(session.id); },
+});
+ROUTES.push(createShareComputerRoutes({ desktop: DESKTOP_MANAGED, share: () => shareComputer }));
 
 // `workspaceAccess` is assigned at boot, after this line: read it per request.
 ROUTES.push(createHostedSlackRoutes({ bot: (id) => store.bot(id), hostedReady: () => Boolean(workspaceAccess) && entitled("admin") })); ROUTES.push(createStopLineRoutes());
@@ -12234,7 +12250,7 @@ const instanceRoutes = createInstanceRoutes({
   providerConfigBusy: { get: () => providerConfigBusy, set: (busy) => { providerConfigBusy = busy; } },
   providerInstancesChanging, describeInstances, persistProviderInstance, configStatus, broadcast, testCliBinary,
   cliProbeEnvironment, threadBusy, botForThread, activeGroupTurnForBot, checkInstance: testedAi.check, moveNewBotModelOff: async (hiding) => { const next = await defaultSelection(null, selectableInstances<SelectableInstance>(await registry.describe()).filter(instance => instance.instanceId !== hiding && readyToRun(instance, selectionContext))); if (!next.instanceId) return null; saveNewBotModel(next); return next; },
-}); ROUTES.push(createCustomDomainRoutes({ desktopManaged: DESKTOP_MANAGED, status: customDomainStatus, verify: (domain) => customDomainVerifier.verify(domain), save: (origin) => { saveConfig({ customDomain: origin }); cfg.customDomain = origin; }, sessionEnded: (auth) => auth.kind === "session" && !sessions.isLive(auth.session.id) })); const windowPrefs = createWindowPrefs({ broadcast, ownerOrAdmin, windowOpen: () => [...sseClients].some((client) => client.admin && client.appWindow) }); const themeStore = createThemeStore({ dataDir: DATA_DIR }); const themeChanged = (person: string, skin?: string) => broadcast({ kind: "theme", ...(skin ? { skin } : {}) }, CLOUD_TEAM ? { person } : { adminOnly: true }); ROUTES.push(createThemeRoutes({ store: themeStore, changed: themeChanged, ideaWriter: (auth, botId) => { const seen = visibleTo(viewerFor(auth)), id = ideaBotId(store.bots, (bot) => seen.level(bot), botId); return id ? sideJobs.text("theme-ideas", id) : null; }, person: (auth) => (CLOUD_TEAM ? (auth.kind === "session" ? personKey(auth.session) : null) : ownerOrAdmin(auth) ? "owner" : null) })); const themeTool = createThemeTool({ store: themeStore, changed: themeChanged, person: (turn) => (CLOUD_TEAM ? actingPeople.requester(turn.threadId, turn.generation) : phones.turnOwner(turn) ? "owner" : null), sources: (turn) => ({ roots: messageFileRootsForThread(turn.botId, turn.threadId).filter((root) => root !== ATTACHMENTS_DIR), attachments: store.messagesFor(turn.threadId).flatMap((message) => (message.attachments ?? []).flatMap((file) => (file.kind === "audio" ? [] : [file.path]))) }) }); const appSettings = createAppSettings({ themes: themeTool, cards: { here: (id) => id === "ai-sign-in" || id === "ai-pool" || DESKTOP_MANAGED, on: () => (tailnetShare.origin() !== null ? true : null) }, store, dataDir: DATA_DIR, entries: routeBackedRegistry({ cfg: () => cfg, store, routes: { config: configRoutes, botOrder: botOrderRoutes, botPatch: botPatchRoutes, sections: sidebarRoutes, instances: instanceRoutes, starterAwake: starterAwakeRoutes, skills: skillsRoutes, departmentAccess: createDepartmentAccessRoutes(departmentAccess) }, providers: registry, people: { place: () => (DESKTOP_MANAGED ? "desktop" : CLOUD_TEAM || HOSTED_WORKSPACE ? "team" : CLOUD_PERSONAL ? "cloud-home" : "server"), emailSignIn: () => emailSignIn.enabled(), publicUrl: () => publicUrl() || null, grants: () => departmentAccess.view().people }, credentials: () => botLogins.credentialConfig(cfg), window: windowPrefs, paused: () => starterAwake.paused(), browserEngine, threadModeRefusal: (botId, threadId, mode) => {
+}); ROUTES.push(createCustomDomainRoutes({ desktopManaged: DESKTOP_MANAGED, status: customDomainStatus, verify: (domain) => customDomainVerifier.verify(domain), save: (origin) => { saveConfig({ customDomain: origin }); cfg.customDomain = origin; }, sessionEnded: (auth) => auth.kind === "session" && !sessions.isLive(auth.session.id) })); const windowPrefs = createWindowPrefs({ broadcast, ownerOrAdmin, windowOpen: () => [...sseClients].some((client) => client.admin && client.appWindow) }); const themeStore = createThemeStore({ dataDir: DATA_DIR }); const themeChanged = (person: string, skin?: string) => broadcast({ kind: "theme", ...(skin ? { skin } : {}) }, CLOUD_TEAM ? { person } : { adminOnly: true }); ROUTES.push(createThemeRoutes({ store: themeStore, changed: themeChanged, ideaWriter: (auth, botId) => { const seen = visibleTo(viewerFor(auth)), id = ideaBotId(store.bots, (bot) => seen.level(bot), botId); return id ? sideJobs.text("theme-ideas", id) : null; }, person: (auth) => (CLOUD_TEAM ? (auth.kind === "session" ? personKey(auth.session) : null) : ownerOrAdmin(auth) ? "owner" : null) })); const themeTool = createThemeTool({ store: themeStore, changed: themeChanged, person: (turn) => (CLOUD_TEAM ? actingPeople.requester(turn.threadId, turn.generation) : phones.turnOwner(turn) ? "owner" : null), sources: (turn) => ({ roots: messageFileRootsForThread(turn.botId, turn.threadId).filter((root) => root !== ATTACHMENTS_DIR), attachments: store.messagesFor(turn.threadId).flatMap((message) => (message.attachments ?? []).flatMap((file) => (file.kind === "audio" ? [] : [file.path]))) }) }); const appSettings = createAppSettings({ themes: themeTool, cards: { here: (id) => id === "ai-sign-in" || id === "ai-pool" || DESKTOP_MANAGED, on: () => (tailnetShare.origin() !== null ? true : null) }, store, dataDir: DATA_DIR, entries: routeBackedRegistry({ cfg: () => cfg, store, routes: { config: configRoutes, botOrder: botOrderRoutes, botPatch: botPatchRoutes, sections: sidebarRoutes, instances: instanceRoutes, starterAwake: starterAwakeRoutes, skills: skillsRoutes, departmentAccess: createDepartmentAccessRoutes(departmentAccess) }, providers: registry, people: { place: () => (DESKTOP_MANAGED ? "desktop" : CLOUD_TEAM || HOSTED_WORKSPACE ? "team" : CLOUD_PERSONAL ? "cloud-home" : "server"), emailSignIn: () => emailSignInOffered(), publicUrl: () => invitePublicUrl() || null, grants: () => departmentAccess.view().people }, credentials: () => botLogins.credentialConfig(cfg), window: windowPrefs, paused: () => starterAwake.paused(), browserEngine, threadModeRefusal: (botId, threadId, mode) => {
     const bot = store.bot(botId);
     const task = store.tasks(botId).find((one) => one.threadId === threadId);
     if (!bot || !task) return "That conversation no longer exists.";
@@ -12442,7 +12458,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
     // Two public routes come first; everything else needs the loopback owner or a paired session with the right scope.
     if (method === "GET" && !path.startsWith("/api/") && !path.startsWith("/.well-known/") && (moveFreeze.screen(path) ? (res.writeHead(302, { location: moveFreeze.screen(path)!, "cache-control": "no-store" }).end(), true) : serveStatic(res, path, STATIC_DIR))) return;
     if (method === "GET" && acceptsWireName("environmentPath", path)) {
-      return json(res, 200, environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED, emailSignIn: !HOSTED_WORKSPACE && !CLOUD_HOME && emailSignIn.enabled(), sharedComputers: lendingEnabled(), cloudHome: Boolean(CLOUD_HOME), cloudTeam: CLOUD_TEAM !== null, ownHome: ownHome.takesMove() }));
+      return json(res, 200, environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED, emailSignIn: !HOSTED_WORKSPACE && !CLOUD_HOME && emailSignInOffered(), sharedComputers: lendingEnabled(), cloudHome: Boolean(CLOUD_HOME), cloudTeam: CLOUD_TEAM !== null, ownHome: ownHome.takesMove() }));
     }
     const domainCheck = /^\/\.well-known\/seira\/domain-check\/([a-f0-9]{64})$/.exec(path);
     if (method === "GET" && domainCheck) {
@@ -12477,7 +12493,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         return json(res, result.status, { ...refusalBody(result), code: result.code });
       }
       if (CLOUD_TEAM) teamHost.met(result.session);
-      const environment = environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED, emailSignIn: !CLOUD_HOME && emailSignIn.enabled(), sharedComputers: lendingEnabled(), cloudHome: Boolean(CLOUD_HOME), cloudTeam: CLOUD_TEAM !== null, ownHome: ownHome.takesMove() });
+      const environment = environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED, emailSignIn: !CLOUD_HOME && emailSignInOffered(), sharedComputers: lendingEnabled(), cloudHome: Boolean(CLOUD_HOME), cloudTeam: CLOUD_TEAM !== null, ownHome: ownHome.takesMove() });
       if (wantsCookie) {
         const previous = browser ? sessions.authenticate(presentedSessionCookie(req.headers.cookie, SESSION_COOKIE, requestIsHttps(req))) : null;
         if (previous && previous.id !== result.session.id) sessions.revoke(previous.id);
@@ -15106,6 +15122,24 @@ server.listen(PORT, listenHost(server), async () => {
 });
 
 // Requests on this socket (the phone tunnel, or the compose files' Caddy in its own container) have no peer address, which request-auth treats as proxied: a session is required, never loopback trust.
+let shareListener: ReturnType<typeof createServer> | null = null;
+async function openShareListener(socketPath: string): Promise<void> {
+  await closeShareListener();
+  if (process.platform !== "win32") rmSync(socketPath, { force: true });
+  const listener = createServer(IDLE_HTTP_SERVER, withAccessLog(gzipTunnelReplies(handleRequest), "tunnel"));
+  upgrades.attach(listener, handleRequest);
+  await new Promise<void>((resolve, reject) => {
+    listener.once("error", reject);
+    listener.listen(socketPath, () => { listener.off("error", reject); resolve(); });
+  });
+  shareListener = listener;
+}
+async function closeShareListener(): Promise<void> {
+  const listener = shareListener;
+  shareListener = null;
+  if (!listener) return;
+  await new Promise<void>((resolve) => { listener.close(() => resolve()); listener.closeAllConnections(); });
+}
 const TUNNEL_SOCKET = process.env.SEIRA_TUNNEL_SOCKET?.trim() || null;
 let tunnelListener: ReturnType<typeof createServer> | null = null;
 if (TUNNEL_SOCKET) {
@@ -15116,6 +15150,7 @@ if (TUNNEL_SOCKET) {
     console.log(`seira tunnel listener on ${TUNNEL_SOCKET}`);
   });
 }
+void shareComputer.resume();
 // `serve --relay`: phones through Seira Relay, each encrypted stream answered here as a remote request.
 const phoneRelay = startPhoneRelay({ env: process.env, dataDir: DATA_DIR, sessions, handle: handleRequest, version: serverVersion(), publicOrigin: publicUrl,
   serverName: () => cfg.computerName || environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED }).label,
@@ -15174,6 +15209,7 @@ const gracefulShutdown = createGracefulShutdown({
       tunnelListener?.close(); void tailnetShare.close(); phoneRelay?.stop(); stopServerConnectedApps();
     },
     () => phoneScreen.closeAll(),
+    () => shareComputer.shutdown(),
     async () => { await managedDesktop.close(); await registry.disposeAll(); },
     async () => { await dataEngine.closeAll().catch((error) => console.warn("data: close failed", error)); },
     async () => {

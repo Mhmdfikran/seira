@@ -32,3 +32,8 @@ export function serverChildLaunch({ resourcesPath, userData, env = process.env, 
   // Electron 43 utilityProcess ignores Node flags in execArgv, and a packaged Electron 43 app drops most NODE_OPTIONS, so --preserve-symlinks is not available.
   return { entry: bootstrap, compileCacheDir, symlinkEnv: { SEIRA_SERVER_RESOURCES_LINK: fixed } };
 }
+
+/** The connector that the server's "Share this computer" address runs. The bundled copy wins over a copy that the shell named. */
+export function shareConnectorEnvironment(binary) {
+  return typeof binary === "string" && path.isAbsolute(binary) ? { SEIRA_CLOUDFLARED_PATH: binary } : {};
+}

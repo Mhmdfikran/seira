@@ -111,9 +111,10 @@ describe("the pages", () => {
     expect(ids(fullContext({ plan: false }))).not.toContain("plan");
   });
 
-  it("AC-E1 shows People on a connected server's page in the desktop window, and AC-E3 not on the desktop app's own computer", () => {
+  it("AC-E1 shows People on a connected server's page in the desktop window, and AC-E3 also on the desktop app's own computer, for the Share card", () => {
     expect(ids(fullContext({ desktop: true, here: false, admin: true, cloud: false }))).toContain("people");
-    expect(ids(fullContext({ desktop: true, here: true, admin: true, cloud: false }))).not.toContain("people");
+    expect(ids(fullContext({ desktop: true, here: true, admin: true, cloud: false }))).toContain("people");
+    expect(ids(fullContext({ desktop: true, here: true, admin: false, cloud: false }))).not.toContain("people");
     expect(ids(fullContext({ desktop: true, here: false, admin: false, cloud: false }))).not.toContain("people");
   });
 

@@ -1254,9 +1254,26 @@ this bot**. The dialog opens with that department or bot already ticked. These
 two entries show only to an admin on a server that signs people in by email.
 
 Inviting also works in the desktop app, after you add the server with **Connect
-to a server**. The desktop app's own computer has no invite. To work with other
-people, start a Team on Seira Cloud, or run Seira on a server of your own and
-invite them there.
+to a server**. On the desktop app's own computer, turn on **Share this computer**
+first (below). To work with a larger group, start a Team on Seira Cloud, or run
+Seira on a server of your own and invite them there.
+
+### Share this computer
+
+In the desktop app, Settings → People has a **Share this computer** card. It is
+off by default and nothing changes until you turn it on.
+
+1. Choose **Turn on**. The first time, sign in with your Seira account: enter your
+   email and the 8-digit code we send.
+2. Seira gives this computer a public https address. The card shows it.
+3. Choose **Invite**. Each invite link uses that address. People sign in with a
+   code that Seira sends to their email, with no mail setup on your side.
+4. Choose **Turn off** to stop the address and sign everyone out. The list of
+   people stays.
+
+Access stops while this computer sleeps or the app is closed. Phone access uses
+the same connection, so turn it off before you turn on sharing. The Free plan
+allows 5 people. A Premium key removes the limit.
 
 You can also ask a bot in your own chat, for example "invite name@company.com
 to Sales, can chat". The bot posts a card that names the person, the role and the

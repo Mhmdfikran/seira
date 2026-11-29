@@ -387,3 +387,11 @@ test("a link to another app leaves the server on its real path", { skip: !hooksS
   const { report } = runLinked(path.join(real, "server", "desktop-entry.mjs"), { SEIRA_SERVER_RESOURCES_LINK: link });
   assert.ok(underLink(report, realpathSync(real)), JSON.stringify(report));
 });
+
+test("the server gets the connector path for Share this computer only when it is a full path", async () => {
+  const { shareConnectorEnvironment } = await import("./server-child-launch.mjs");
+  const binary = path.join(path.sep, "opt", "Seira", "resources", "cloudflared", "cloudflared");
+  assert.deepEqual(shareConnectorEnvironment(binary), { SEIRA_CLOUDFLARED_PATH: binary });
+  assert.deepEqual(shareConnectorEnvironment(null), {});
+  assert.deepEqual(shareConnectorEnvironment("cloudflared"), {});
+});

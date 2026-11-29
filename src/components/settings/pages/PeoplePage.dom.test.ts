@@ -26,7 +26,44 @@ it("AC-E1 shows the members block on a connected server's page in the desktop wi
   expect(host.querySelector("[data-people-section]")).not.toBeNull();
 });
 
-it("AC-E3 shows no members block on the desktop app's own computer", async () => {
+const shareState = vi.hoisted(() => ({ value: { enabled: false, state: "off", address: null } as Record<string, unknown> | null }));
+vi.mock("@/lib/share-computer", async (original) => ({
+  ...(await original<typeof import("@/lib/share-computer")>()),
+  useShareComputer: () => ({ share: shareState.value, busy: false, start: async () => undefined, stop: async () => undefined, requestCode: async () => undefined, verifyCode: async () => undefined }),
+}));
+
+it("AC-01 shows the Share card and no members block on the desktop app's own computer while sharing is off", async () => {
+  shareState.value = { enabled: false, state: "off", address: null };
   await show({ desktop: true, here: true, admin: true, cloud: false });
+  expect(host.querySelector("[data-share-on]")).not.toBeNull();
+  expect(host.querySelector("[data-people-section]")).toBeNull();
+});
+
+it("AC-12 says that access stops while the computer sleeps or the app is closed", async () => {
+  shareState.value = { enabled: false, state: "off", address: null };
+  await show({ desktop: true, here: true, admin: true, cloud: false });
+  expect(host.textContent).toContain("Access stops while this computer sleeps or the app is closed.");
+});
+
+it("AC-04 shows the address and the members block while sharing is on", async () => {
+  shareState.value = { enabled: true, state: "on", address: "https://c-abc.seira.run" };
+  await show({ desktop: true, here: true, admin: true, cloud: false });
+  expect(host.querySelector("[data-share-address]")?.textContent).toBe("https://c-abc.seira.run");
+  expect(host.querySelector("[data-share-off]")).not.toBeNull();
+  expect(host.querySelector("[data-people-section]")).not.toBeNull();
+});
+
+it("AC-02 asks for the account email and a code when sharing needs an account", async () => {
+  shareState.value = { enabled: false, state: "needs-account", address: null };
+  await show({ desktop: true, here: true, admin: true, cloud: false });
+  expect(host.querySelector("[data-share-account]")).not.toBeNull();
+  expect(host.querySelector("[data-share-send]")).not.toBeNull();
+});
+
+it("shows a plain sentence, with no technical word, when the phone connection is busy", async () => {
+  shareState.value = { enabled: false, state: "error", address: null, problem: "phone" };
+  await show({ desktop: true, here: true, admin: true, cloud: false });
+  expect(host.querySelector("[data-share-problem]")?.textContent).toBe("Phone access is using the connection. Turn it off, then turn on sharing.");
+});
   expect(host.querySelector("[data-people-section]")).toBeNull();
 });
