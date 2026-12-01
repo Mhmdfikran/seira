@@ -501,12 +501,13 @@ import { createPresetStore } from "./presets.ts"; import { createShareWiring } f
 import { OrgLibrary } from "./org-library.ts";
 import { newBotWorksOn, shouldMountLocalComputer } from "./local-routing.ts";
 import { autoLocalVmAttachable, type ContainerComputerStatus } from "./container-computer.ts";
+import { createLocalVmDownloadAsks, localVmNeedsImage } from "./local-vm-download-offers.ts";
 import { startStoppedPodmanMachine } from "./podman-machine.ts";
 import { lazyClaimFailedText, lazyClaimRetryText, settledWithin, startAutoVmClaim, type AutoVmClaimTable } from "./auto-vm-claims.ts";
 import { CONTROL_ACT_WITHIN_MS, CONTROL_BUSY, CONTROL_HANDED_BACK, CONTROL_WAIT_MS, CONTROL_WAITED, controlRefusal, type ControlState } from "./control-client.ts";
 import { computerFreeAfterText, computerParkedText, computerPersonAwayText, computerStoppedWaitingText, computerWaitingText, type ComputerHolder } from "./computer-wait.ts";
 import { modelContextWindow } from "./model-context-window.ts";
-import { NO_COMPUTER_FOR_COMMAND, SERVER_HOME_LOCAL_REFUSAL, SERVER_HOME_PROMPT, SERVER_PATH_NOT_IN_VM, browserIsThePlace, chosenPin, cloudPickWithoutComputer, noticeWithoutCloudComputer, cloudPlaceRefusal, computerSelectionPrompt, computerSkippedNote, computerToolsRefusal, failedOnHostPath, openBrowserBeside, parseSurface, pinSource, PlaceUnavailableError, placeUnavailable, resolveSurface, surfaceLabel, surfaceOfComputerKind, surfacePrompt, thisComputerSwitch, whereWorksControl, WITHOUT_CLOUD_COMPUTER_NOTE, type ComputerWant, type PlaceSource, type Surface } from "./surface.ts";
+import { LOCAL_VM_DOWNLOAD_NOTE, LOCAL_VM_DOWNLOAD_REFUSAL, NO_COMPUTER_FOR_COMMAND, SERVER_HOME_LOCAL_REFUSAL, SERVER_HOME_PROMPT, SERVER_PATH_NOT_IN_VM, browserIsThePlace, chosenPin, cloudPickWithoutComputer, noticeWithoutCloudComputer, cloudPlaceRefusal, computerSelectionPrompt, serverPrivateDesktopReason, computerSkippedNote, computerToolsRefusal, failedOnHostPath, openBrowserBeside, parseSurface, pinSource, PlaceUnavailableError, placeUnavailable, resolveSurface, surfaceLabel, surfaceOfComputerKind, surfacePrompt, thisComputerSwitch, whereWorksControl, WITHOUT_CLOUD_COMPUTER_NOTE, type ComputerWant, type PlaceSource, type Surface } from "./surface.ts";
 import {
   PendingTurnCancellations,
   ProviderTurnGenerationRegistry,
@@ -2151,7 +2152,7 @@ const parkedSeatTaken = (nodeId: string): boolean => { const seat = parkedSeats.
 function releaseTurnResources(owner: TurnOwner | undefined): void {
   if (!owner) return;
   if (autoVmClaims.get(owner.threadId)?.owner.generation === owner.generation) autoVmClaims.delete(owner.threadId);
-  cancelYourComputerAsks(owner.threadId, owner.generation);
+  cancelYourComputerAsks(owner.threadId, owner.generation); localVmDownloadAsks.cancel(owner.threadId, owner.generation);
   if (settlingResourceOwners.get(owner.threadId) === owner.generation) settlingResourceOwners.delete(owner.threadId);
   turnResources.release(owner);
   if (turnResourceOwners.get(owner.threadId)?.generation === owner.generation) turnResourceOwners.delete(owner.threadId);
@@ -2819,6 +2820,7 @@ const store = openStoreOrExit(() => new Store(
   () => appLanguage() ?? Intl.DateTimeFormat().resolvedOptions().locale,
   () => sharedMembership() ? undefined : cfg.profile?.name,
 ));
+const localVmDownloadAsks = createLocalVmDownloadAsks({ store, notify });
 const sharedVm = createSharedVmControl({ control: computerControl, store, mode: () => CLOUD_HOME ? null : localVmMode(cfg), botForThread, turnBots: directTurnBots,
   place: (bot, threadId) => turnSurfacePlan(bot, undefined, threadId).computer,
   turnVmTargets: { get: (threadId) => localVmThreadTargets.get(threadId) }, busy: () => localVmModeChangeBusy || localVmImageBusy || localVmLifecycleBusy.has(SHARED_LOCAL_VM_TARGET.key) });
@@ -4987,7 +4989,7 @@ async function respondToCard(input: {
 
 function closeOpenApprovals(threadId: string): void {
   for (const key of pendingCommandRules.keys()) if (key.startsWith(`${threadId}:`)) pendingCommandRules.delete(key);
-  cancelYourComputerAsks(threadId); computerAsks?.asks.cancel(threadId);
+  cancelYourComputerAsks(threadId); computerAsks?.asks.cancel(threadId); localVmDownloadAsks.cancel(threadId);
   for (const message of store.messagesFor(threadId)) {
     const card = message.card;
     if (!card?.requestId || card.answered || card.dismissed) continue;
@@ -5694,10 +5696,16 @@ const localVmUpdates = createLocalVmUpdater({
     : "none",
   log: (message) => console.warn(message),
 });
+/** The last thing the person wrote in this conversation: a download Allow covers only the request it was asked in. */
+function latestPersonMessageId(threadId: string): string | null {
+  return store.activePath(threadId).findLast((message) => message.role === "user")?.id ?? null;
+}
 /** A turn that needs its desktop waits out the one-time update with one plain line, rather than fail or move elsewhere. */
-function waitForLocalVmUpdate(target: LocalVmTarget, threadId: string, isCurrent: () => boolean, from?: Message["from"]): Promise<void> {
-  return localVmUpdates.waitFor(target, { isCurrent, cancelled: () => new DirectTurnSetupCancelled("turn stopped while its desktop was being updated"),
-    announce: (text) => { store.appendMessage(threadId, { role: "bot", kind: "activity", ...(from ? { from } : {}), tool: { name: text } }); } });
+async function waitForLocalVmUpdate(target: LocalVmTarget, threadId: string, isCurrent: () => boolean, from?: Message["from"]): Promise<void> {
+  const hooks = { isCurrent, cancelled: () => new DirectTurnSetupCancelled("turn stopped while its desktop was being updated"),
+    announce: (text: string) => { store.appendMessage(threadId, { role: "bot", kind: "activity", ...(from ? { from } : {}), tool: { name: text } }); } };
+  if (localVmDownloadAsks.take(threadId, target.key, latestPersonMessageId(threadId))) await localVmUpdates.prepare(target, hooks);
+  return localVmUpdates.waitFor(target, hooks);
 }
 const activeVpsThreads = new Map<string, Set<string>>();
 function vpsThreadStarted(botId: string, threadId: string): void {
@@ -5927,6 +5935,7 @@ async function selectableComputers(bot: BotRecord) {
     let ready = false;
     let canStart = false;
     let canCreate = false;
+    let download = false;
     let reason = CLOUD_HOME && surface === "cloud"
       ? "The cloud desktop is not set up or running. Open the Screen panel to set it up."
       : surface === "local" ? `This computer is not available to ${bot.name} yet. Ask the person to ${whereWorksControl(bot.name)}.` : "This computer is not configured or running. Open the Screen panel to set it up.";
@@ -5952,9 +5961,11 @@ async function selectableComputers(bot: BotRecord) {
         ready = status.ready;
         canCreate = !ready && autoLocalVmAttachable(status);
         if (ready || canCreate) noteLocalVmSeen(target, status);
+        download = !ready && !canCreate && localVmNeedsImage(status);
+        canCreate ||= download;
         const updating = localVmUpdates.observe(target, status);
         ownDesktopAwaitsUpdate ||= updating;
-        reason = (updating ? LOCAL_VM_UPDATING_PROBLEM : status.problem) ?? reason;
+        reason = (updating ? LOCAL_VM_UPDATING_PROBLEM : (standaloneServer() && serverPrivateDesktopReason(status)) || status.problem) ?? reason;
       } else if (surface === "local") {
         ready = shouldMountLocalComputer({ requested: "local", hostPlatform: process.platform,
           providerSupportsLocal: caps?.localComputerMcp === true }) && Boolean(desktopComputer.connection());
@@ -5967,7 +5978,7 @@ async function selectableComputers(bot: BotRecord) {
     const managed = kind && managedPolicy.computerRefusal(kind);
     if (managed) return { surface, label: surfaceLabel(surface), available: false, ready: false, canStart: false, canCreate: false, reason: managed };
     const available = ready || canStart || canCreate;
-    return { surface, label: surfaceLabel(surface), available, ready, canStart, canCreate, ...(!available ? { reason } : {}) };
+    return { surface, label: surfaceLabel(surface), available, ready, canStart, canCreate, ...(download ? { download, note: LOCAL_VM_DOWNLOAD_NOTE } : {}), ...(!available ? { reason } : {}) };
   })), ownDesktopAwaitsUpdate);
 }
 
@@ -9360,11 +9371,11 @@ const ROOM_POST_MAX_CHARS = 4_000;
 
 const approvalBus: YourComputerBus = { store, notify };
 
-const { quotaSwitch, harnessCardOutcome } = createQuotaSwitchHost({ store, coordinator, registry, turnStops, hostedModels, providerConfigs, policyModelRefusal, checkedTaskModelSwitch, threadBusy, directRequestOwners, startOrQueueDirectMessage, takeover: limitTakeover, ownCards: (requestId, behavior) => computerAsks?.asks.answer(requestId, behavior) ?? false });
+const { quotaSwitch, harnessCardOutcome } = createQuotaSwitchHost({ store, coordinator, registry, turnStops, hostedModels, providerConfigs, policyModelRefusal, checkedTaskModelSwitch, threadBusy, directRequestOwners, startOrQueueDirectMessage, takeover: limitTakeover, ownCards: (requestId, behavior) => localVmDownloadAsks.answer(requestId, behavior) || (computerAsks?.asks.answer(requestId, behavior) ?? false) });
 
 // Consent cards live only in memory: settle every card still open on disk, or it locks the composer forever.
 {
-  const stale = dismissLeftoverPeerCards(store) + dismissStaleYourComputerCards(store) + (computerAsks?.asks.dismissStale() ?? 0);
+  const stale = dismissLeftoverPeerCards(store) + dismissStaleYourComputerCards(store) + localVmDownloadAsks.dismissStale() + (computerAsks?.asks.dismissStale() ?? 0);
   if (stale) console.log(`approvals: dismissed ${stale} card(s) left by a previous run`);
 }
 
@@ -12904,6 +12915,13 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         const picked = pickComputer(options, requested, current, startsOnFirstCall, chosen);
         const option = picked.option;
         if (!option?.available) return json(res, 409, { error: option?.reason ?? "No configured computer or browser is available. Open the Screen panel to set one up.", options });
+        if (option.download) {
+          const consent = await localVmDownloadAsks.consent({ threadId: internalCapability.threadId, generation: internalCapability.generation },
+            localVmTargetForStatus(bot.id).key, latestPersonMessageId(internalCapability.threadId), bot);
+          if (consent !== "allowed") return json(res, 409, { error: LOCAL_VM_DOWNLOAD_REFUSAL[consent], options });
+          requireActiveInternalCapability();
+          if (computerSelectionTurns.get(internalCapability.threadId) !== source) return json(res, 409, { error: "The user request ended before its computer was selected." });
+        }
         if (!source!.selected && picked.current) {
           return json(res, 200, { status: "ready", surface: current, message: option.ready
             ? "This computer is already selected. Use its mounted tools."

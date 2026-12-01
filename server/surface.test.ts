@@ -9,8 +9,11 @@ import {
   cloudPlaceRefusal,
   computerSelectionPrompt,
   computerSkippedNote,
+  LOCAL_VM_DOWNLOAD_NOTE,
+  LOCAL_VM_DOWNLOAD_REFUSAL,
   SERVER_HOME_LOCAL_REFUSAL,
   SERVER_HOME_PROMPT,
+  serverPrivateDesktopReason,
   computerToolsRefusal,
   failedOnHostPath,
   withoutCloudComputerRow,
@@ -443,6 +446,23 @@ describe("surfacePrompt", () => {
     expect(SERVER_HOME_PROMPT).toContain("shared_computer");
     expect(SERVER_HOME_LOCAL_REFUSAL).toContain("select surface \"vm\"");
     expect(SERVER_HOME_LOCAL_REFUSAL).toContain("shared_computer");
+  });
+  it("on a standalone server, leaves the Private desktop's one-time download to the person's card", () => {
+    expect(SERVER_HOME_PROMPT).toContain("selecting it shows the person a card to allow that, so do not ask first in chat");
+    expect(LOCAL_VM_DOWNLOAD_NOTE).toContain("asks the person on a card first");
+    for (const refusal of Object.values(LOCAL_VM_DOWNLOAD_REFUSAL)) expect(refusal).toContain("nothing was downloaded");
+    expect(LOCAL_VM_DOWNLOAD_REFUSAL.waiting).toContain("select surface \"vm\" again");
+    expect(LOCAL_VM_DOWNLOAD_REFUSAL.declined).toContain("said no");
+  });
+
+  it("on a standalone server, names the step on the server and the Settings place when no Private desktop can be made", () => {
+    const missing = serverPrivateDesktopReason({ runtime: null, daemonUp: false });
+    expect(missing).toContain("installs Podman or Docker on this server");
+    expect(missing).toContain("Settings → Desktops & browser → Desktops");
+    const stopped = serverPrivateDesktopReason({ runtime: "podman", daemonUp: false });
+    expect(stopped).toContain("starts podman on this server");
+    expect(stopped).toContain("Settings → Desktops & browser → Desktops");
+    expect(serverPrivateDesktopReason({ runtime: "docker", daemonUp: true })).toBeUndefined();
   });
 });
 
