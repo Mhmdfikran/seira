@@ -11722,6 +11722,8 @@
   "settings.browser.proxyInactive": "Salvo, mas só funciona com o navegador integrado em hosts compatíveis.",
   "settings.browser.proxySave": "Salvar",
   "settings.browser.proxyClear": "Remover",
+  "settings.browser.searchEngine": "Mecanismo de busca",
+  "settings.browser.searchEngineSubtitle": "Usado quando uma entrada na barra de endereços não é uma URL direta.",
   "remote.tailscale.needsApproval": "Este computador está aguardando aprovação na sua rede Tailscale. Aprove-o no console de administração do Tailscale, depois tente novamente.",
   "connect.otherComputer": "Para outro computador com o app {app}: nesse computador, abra Configurações → Celular e dispositivos → Seus outros computadores.",
   "phone.intro.detail": "Veja conversas, responda às solicitações de aprovação e envie novas tarefas pelo celular.",

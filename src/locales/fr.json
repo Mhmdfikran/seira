@@ -3579,6 +3579,8 @@
   "phone.pair.footShort": "Vous pouvez les désactiver à tout moment dans Téléphone et appareils.",
   "phone.pair.needsSignInLine": "Nécessite une connexion {app} gratuite.",
   "settings.browser.rowTitle": "Navigateur intégré",
+  "settings.browser.searchEngine": "Moteur de recherche",
+  "settings.browser.searchEngineSubtitle": "Utilisé lorsqu'une saisie dans la barre d'adresse n'est pas une URL directe.",
   "settings.browser.installsFirst": "S'installe la première fois qu'un bot ouvre un site.",
   "settings.browser.localSitesPlain": "Permet aux bots d'ouvrir des sites sur cet ordinateur et votre réseau local.",
   "settings.profiles.noneYet": "Aucun profil partagé pour l'instant.",

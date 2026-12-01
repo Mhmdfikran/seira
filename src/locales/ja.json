@@ -7780,6 +7780,8 @@
   "phone.pair.footShort": "これらは「スマホとデバイス」でいつでもオフにできます。",
   "phone.pair.needsSignInLine": "無料の {app} サインインが必要です。",
   "settings.browser.rowTitle": "内蔵ブラウザ",
+  "settings.browser.searchEngine": "検索エンジン",
+  "settings.browser.searchEngineSubtitle": "アドレスバーの入力が直接の URL ではない場合に使用されます。",
   "settings.browser.installsFirst": "ボットが初めてウェブサイトを開くときにインストールされます。",
   "settings.browser.localSitesPlain": "ボットがこのコンピュータと自宅ネットワーク上のサイトを開けるようにします。",
   "settings.profiles.noneYet": "共有プロフィールはまだありません。",

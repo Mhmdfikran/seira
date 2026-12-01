@@ -5755,6 +5755,8 @@
   "phone.pair.footShort": "Bunları istediğin zaman Telefon ve cihazlar bölümünde kapatabilirsin.",
   "phone.pair.needsSignInLine": "Ücretsiz bir {app} girişi gerekir.",
   "settings.browser.rowTitle": "Yerleşik tarayıcı",
+  "settings.browser.searchEngine": "Arama motoru",
+  "settings.browser.searchEngineSubtitle": "Adres çubuğu girişi doğrudan bir URL olmadığında kullanılır.",
   "settings.browser.installsFirst": "Bir bot ilk kez web sitesi açtığında kurulur.",
   "settings.browser.localSitesPlain": "Botların bu bilgisayardaki ve ev ağındaki siteleri açmasına izin verir.",
   "settings.profiles.noneYet": "Henüz paylaşılan profil yok.",

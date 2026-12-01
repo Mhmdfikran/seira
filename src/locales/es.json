@@ -6257,6 +6257,8 @@
   "phone.pair.footShort": "Puedes desactivarlos cuando quieras en Teléfono y dispositivos.",
   "phone.pair.needsSignInLine": "Necesita una cuenta gratuita de {app}.",
   "settings.browser.rowTitle": "Navegador integrado",
+  "settings.browser.searchEngine": "Motor de búsqueda",
+  "settings.browser.searchEngineSubtitle": "Se usa cuando lo introducido en la barra de direcciones no es una URL directa.",
   "settings.browser.installsFirst": "Se instala la primera vez que un bot abre un sitio web.",
   "settings.browser.localSitesPlain": "Permite a los bots abrir sitios en este ordenador y en tu red doméstica.",
   "settings.profiles.noneYet": "Aún no hay perfiles compartidos.",

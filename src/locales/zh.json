@@ -8488,6 +8488,8 @@
   "phone.pair.footShort": "你可以随时在“手机和设备”中关闭它们。",
   "phone.pair.needsSignInLine": "需要免费登录 {app}。",
   "settings.browser.rowTitle": "内置浏览器",
+  "settings.browser.searchEngine": "搜索引擎",
+  "settings.browser.searchEngineSubtitle": "在地址栏输入的内容不是直接 URL 时使用。",
   "settings.browser.installsFirst": "机器人第一次打开网站时安装。",
   "settings.browser.localSitesPlain": "让机器人打开这台电脑和你家庭网络上的网站。",
   "settings.profiles.noneYet": "还没有共享的配置文件。",

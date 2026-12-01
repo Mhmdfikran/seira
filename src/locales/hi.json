@@ -3458,6 +3458,8 @@
   "phone.pair.footShort": "आप इन्हें कभी भी फ़ोन और डिवाइस में बंद कर सकते हैं।",
   "phone.pair.needsSignInLine": "मुफ़्त {app} साइन-इन चाहिए।",
   "settings.browser.rowTitle": "बिल्ट-इन ब्राउज़र",
+  "settings.browser.searchEngine": "सर्च इंजन",
+  "settings.browser.searchEngineSubtitle": "जब एड्रेस बार में कोई डायरेक्ट URL न हो तब इसका इस्तेमाल होता है।",
   "settings.browser.installsFirst": "पहली बार कोई बॉट वेबसाइट खोले, तब इंस्टॉल होता है।",
   "settings.browser.localSitesPlain": "बॉट्स को इस कंप्यूटर और आपके घरेलू नेटवर्क की साइटें खोलने देता है।",
   "settings.profiles.noneYet": "अभी कोई साझा प्रोफ़ाइल नहीं।",

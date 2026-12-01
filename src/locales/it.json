@@ -6765,6 +6765,8 @@
   "phone.pair.footShort": "Puoi disattivarle quando vuoi in Telefono e dispositivi.",
   "phone.pair.needsSignInLine": "Serve un accesso gratuito a {app}.",
   "settings.browser.rowTitle": "Browser integrato",
+  "settings.browser.searchEngine": "Motore di ricerca",
+  "settings.browser.searchEngineSubtitle": "Utilizzato quando una voce nella barra degli indirizzi non è un URL diretto.",
   "settings.browser.installsFirst": "Si installa la prima volta che un bot apre un sito.",
   "settings.browser.localSitesPlain": "Permette ai bot di aprire siti su questo computer e sulla tua rete di casa.",
   "settings.profiles.noneYet": "Ancora nessun profilo condiviso.",

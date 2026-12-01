@@ -7458,6 +7458,8 @@
   "phone.pair.footShort": "휴대폰 및 기기에서 언제든지 끌 수 있습니다.",
   "phone.pair.needsSignInLine": "무료 {app} 로그인이 필요합니다.",
   "settings.browser.rowTitle": "내장 브라우저",
+  "settings.browser.searchEngine": "검색엔진",
+  "settings.browser.searchEngineSubtitle": "주소창 입력 항목이 직접 URL이 아닐 때 사용돼요.",
   "settings.browser.installsFirst": "봇이 처음 웹사이트를 열 때 설치됩니다.",
   "settings.browser.localSitesPlain": "봇이 이 컴퓨터와 집 네트워크의 사이트를 열 수 있게 합니다.",
   "settings.profiles.noneYet": "아직 공유 프로필이 없습니다.",

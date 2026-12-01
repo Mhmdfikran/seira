@@ -6950,6 +6950,8 @@
   "phone.pair.footShort": "Их можно выключить в любой момент в разделе «Телефон и устройства».",
   "phone.pair.needsSignInLine": "Нужен бесплатный вход в {app}.",
   "settings.browser.rowTitle": "Встроенный браузер",
+  "settings.browser.searchEngine": "Поисковая система",
+  "settings.browser.searchEngineSubtitle": "Используется, когда ввод в адресной строке не является прямым URL.",
   "settings.browser.installsFirst": "Устанавливается, когда бот впервые открывает сайт.",
   "settings.browser.localSitesPlain": "Разрешает ботам открывать сайты на этом компьютере и в домашней сети.",
   "settings.profiles.noneYet": "Общих профилей пока нет.",

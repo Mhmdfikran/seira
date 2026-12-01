@@ -5755,6 +5755,8 @@
   "phone.pair.footShort": "Bạn có thể tắt chúng bất cứ lúc nào trong Điện thoại và thiết bị.",
   "phone.pair.needsSignInLine": "Cần đăng nhập {app} miễn phí.",
   "settings.browser.rowTitle": "Trình duyệt tích hợp",
+  "settings.browser.searchEngine": "Công cụ tìm kiếm",
+  "settings.browser.searchEngineSubtitle": "Được sử dụng khi mục nhập thanh địa chỉ không phải là URL trực tiếp.",
   "settings.browser.installsFirst": "Được cài khi bot mở trang web lần đầu.",
   "settings.browser.localSitesPlain": "Cho phép bot mở trang trên máy tính này và mạng gia đình của bạn.",
   "settings.profiles.noneYet": "Chưa có hồ sơ dùng chung.",

@@ -6894,6 +6894,8 @@
   "phone.pair.footShort": "Możesz je wyłączyć w każdej chwili w sekcji Telefon i urządzenia.",
   "phone.pair.needsSignInLine": "Wymaga darmowego logowania w {app}.",
   "settings.browser.rowTitle": "Wbudowana przeglądarka",
+  "settings.browser.searchEngine": "Wyszukiwarka",
+  "settings.browser.searchEngineSubtitle": "Używane, gdy wpis w pasku adresu nie jest bezpośrednim adresem URL.",
   "settings.browser.installsFirst": "Instaluje się, gdy bot pierwszy raz otworzy stronę.",
   "settings.browser.localSitesPlain": "Pozwala botom otwierać strony na tym komputerze i w sieci domowej.",
   "settings.profiles.noneYet": "Brak udostępnionych profili.",
