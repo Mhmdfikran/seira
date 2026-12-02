@@ -1,6 +1,7 @@
 // What a member of a self-hosted server sees (department-access.ts): the departments and bots behind a sign-in entry,
 // the walls that keep their bots from reaching out of it, and the refusals that follow.
 import { entryMatches } from "../../shared/bot-access.ts";
+import { defaultBotPerson } from "../../shared/default-bot.ts";
 import type { AccessGrant, DepartmentAccessView, GrantLevel } from "../../shared/department-access.ts";
 import type { BotVisibility } from "../../shared/wire.ts";
 import { botChangeRows, type AdminActionRow } from "../admin-activity.ts";
@@ -27,12 +28,14 @@ export interface DepartmentAccessHostDeps {
   forgetVisibility(): void;
   closeStreams(matches: (email: string) => boolean): void;
   /** Every bot of the server, with its department and who may see it. */
-  bots(): readonly { id: string; name?: string; section?: string; visibility?: unknown }[];
+  bots(): readonly { id: string; name?: string; section?: string; visibility?: unknown; defaultBot?: { person?: string } }[];
   /** Sets a bot's audience in memory and saves it. It tells nobody: no frame, no broadcast, no closed stream. It can throw
    * after it changed the bot in memory. */
   setAudience(botId: string, visibility: BotVisibility): void;
   /** Tells every open stream and every member that these bots have a new audience. Called one time, after the change is saved. */
   announceAudiences(botIds: readonly string[]): void;
+  /** Called after the grants changed, so what a person made with an older level can be withdrawn. */
+  grantsChanged?(): void;
   /** Writes admin activity rows for the change that is running. */
   record(rows: Array<Omit<AdminActionRow, "at" | "actor">>): void;
 }
@@ -126,9 +129,10 @@ export function createDepartmentAccessHost(deps: DepartmentAccessHostDeps) {
     return names(grant, bot) && audienceWithin({ people: [entry] }, bot.visibility);
   }
 
-  /** Security invariant: a bot that anyone with a bot grant may see reaches only bots that every person under that grant
-   * sees too, so its words and results never carry to a bot one of them cannot read. Grants with no bot keep the
-   * department wall alone. */
+  /** Security invariant: a bot that anyone under a grant may see reaches only bots that every person under that grant
+   * sees too, so its words and results never carry to a bot one of them cannot read. A bot that they may chat with
+   * never hands work to a bot that they may only view. Grants with no bot keep the department wall alone for the first
+   * rule. */
   function grantWalled(from: Wallable, target: Wallable): boolean {
     if (deps.elsewhere()) return false;
     if (deps.access.unreadable) return true;
@@ -139,19 +143,40 @@ export function createDepartmentAccessHost(deps: DepartmentAccessHostDeps) {
         return true;
       }
     }
-    return resolvedGrants.some((one) => one.named && someoneSees(one.entry, one.grant, from) && !everyoneSees(one.entry, one.grant, target));
+    return resolvedGrants.some(
+      (one) =>
+        (one.named && someoneSees(one.entry, one.grant, from) && !everyoneSees(one.entry, one.grant, target)) ||
+        (someoneSees(one.entry, one.grant, from) && chatsWith(one.grant, from) && names(one.grant, target) && !chatsWith(one.grant, target)),
+    );
+  }
+
+  /** Security invariant: a person's own Seira acts for that person, so it reaches only the bots that person may chat
+   * with. The grant limits the person's Seira in what it hands on, not in what it is. */
+  function ownSeiraWalled(from: Wallable, target: Wallable): boolean {
+    if (target.id === from.id) return false;
+    const bot = deps.bots().find((one) => one.id === from.id);
+    const email = bot?.defaultBot ? defaultBotPerson(bot as { defaultBot: { person?: string } }) : "";
+    if (!email) return false;
+    const grant = grantFor(email);
+    if (!grant) return false;
+    return !(chatsWith(grant, target) && viewerSees({ kind: "member", email }, target.visibility));
   }
 
   /** Why a hand-off from one bot to another is walled, if it is (peer-roster.ts). Unreadable grants wall everything. */
   function wallBetween(from: Wallable, target: Wallable): WallKind | null {
     if (sectionKey(from.section) !== sectionKey(target.section) && walled(sectionKey(from.section))) return "department";
-    return grantWalled(from, target) ? "grant" : null;
+    return grantWalled(from, target) || ownSeiraWalled(from, target) ? "grant" : null;
   }
 
   function changed(): void {
     walls = null;
     resolvedGrants = null;
     deps.forgetVisibility();
+    try {
+      deps.grantsChanged?.();
+    } catch {
+      console.error("[department-access] Could not withdraw the keys that a limited member made.");
+    }
   }
 
   /** A department was renamed or deleted: grants follow the id, and a deleted department leaves every grant. */

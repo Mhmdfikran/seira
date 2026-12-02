@@ -24,12 +24,14 @@ function fixture(options: { elsewhere?: boolean; content?: string; team?: Parame
   const forget = vi.fn();
   const closed: string[][] = [];
   const emails = ["ada@acme.test", "bob@acme.test", "cy@other.test"];
-  const bots: Array<{ id: string; name: string; threadId: string; section?: string; visibility?: unknown }> = [{ id: "s", name: "Sam", threadId: "t-s", section: "Sales" }, { id: "f", name: "Fin", threadId: "t-f", section: "Finance" }, { id: "g", name: "Gus", threadId: "t-g" }];
+  const bots: Array<{ id: string; name: string; threadId: string; section?: string; visibility?: unknown; defaultBot?: { person?: string } }> = [{ id: "s", name: "Sam", threadId: "t-s", section: "Sales" }, { id: "f", name: "Fin", threadId: "t-f", section: "Finance" }, { id: "g", name: "Gus", threadId: "t-g" }];
   const rows: Array<Omit<AdminActionRow, "at" | "actor">> = [];
   const admitted: Array<{ id: string; visibility: BotVisibility }> = [];
   const announced: string[][] = [];
+  const grantsChanged = vi.fn();
   const host = createDepartmentAccessHost({
     access,
+    grantsChanged,
     sections: () => state.sections,
     keyOf: (name) => { if (state.unreadableSections) throw new Error("unreadable"); return state.keys[name] ?? name; },
     ensureKey: (name) => (state.keys[name] ??= name),
@@ -50,7 +52,7 @@ function fixture(options: { elsewhere?: boolean; content?: string; team?: Parame
     },
     announceAudiences: (ids) => { announced.push([...ids]); },
   });
-  return { host, access, state, forget, closed, path, bots, admitted, announced, rows, store };
+  return { host, access, state, forget, closed, path, bots, admitted, announced, rows, store, grantsChanged };
 }
 const names = (host: ReturnType<typeof fixture>["host"], email: string | undefined) => { const grant = host.grantFor(email); return grant && [...grant.departments.keys()].sort(); };
 const member = (email: string) => ({ kind: "session", scopes: ["client"], session: { email } }) as unknown as RequestAuth;
@@ -418,12 +420,26 @@ describe("the wall around a bot grant", () => {
     expect(host.wallBetween(sees("s"), sees("g"))).toBe("grant");
   });
 
-  it("lets a bot reach another bot the person sees, and lets an unseen bot reach in", () => {
+  it("lets a bot reach another bot the person may chat with, and lets an unseen bot reach in", () => {
     const { host } = fixture();
-    host.change(asked([], [{ id: "s", level: "chat" }, { id: "f", level: "view" }]));
+    host.change(asked([], [{ id: "s", level: "chat" }, { id: "f", level: "chat" }]));
     expect(host.wallBetween(sees("s"), sees("f"))).toBeNull();
+    host.change(asked([], [{ id: "s", level: "chat" }, { id: "f", level: "view" }]));
     expect(host.wallBetween(sees("g"), sees("s"))).toBeNull();
     expect(host.wallBetween(sees("g"), sees("f"))).toBeNull();
+  });
+
+  it("stops a bot the person may chat with from handing work to a bot they may only view (AC-26)", () => {
+    const { host } = fixture();
+    host.change(asked([], [{ id: "s", level: "chat" }, { id: "f", level: "view" }]));
+    expect(host.wallBetween(sees("s"), sees("f"))).toBe("grant");
+    expect(host.wallBetween(sees("f"), sees("s")), "a view bot may hand to a chat bot").toBeNull();
+    const departments = fixture();
+    departments.host.change(asked([{ name: "Sales", level: "chat" }, { name: "Finance", level: "view" }]));
+    expect(departments.host.wallBetween({ id: "s2", section: "Sales" }, { id: "f2", section: "Finance" })).not.toBeNull();
+    const chatOnly = fixture();
+    chatOnly.host.change(asked([{ name: "Sales", level: "chat" }, { name: "Finance", level: "chat" }]));
+    expect(chatOnly.host.wallBetween({ id: "s2", section: "Sales" }, { id: "f2", section: "Finance" })).toBe("department");
   });
 
   it("counts the person's audience: a bot they may not see is outside the grant even when it is in a granted department", () => {
@@ -457,6 +473,43 @@ describe("the wall around a bot grant", () => {
     expect(host.wallBetween(onlyAda, { ...sees("f"), visibility: { people: ["ada@acme.test"] } })).toBe("grant");
     expect(host.wallBetween(onlyAda, sees("f"))).toBeNull();
     expect(host.wallBetween({ ...sees("s"), visibility: { people: ["@acme.test"] } }, sees("f"))).toBeNull();
+  });
+
+  describe("a person's own Seira (AC-27)", () => {
+    const own = (bots: ReturnType<typeof fixture>["bots"]) => bots.push({ id: "own", name: "Seira", threadId: "t-own", defaultBot: { person: ADA } });
+
+    it("reaches only the bots the person may chat with", () => {
+      const { host, bots } = fixture();
+      own(bots);
+      expect(host.wallBetween({ id: "own" }, sees("g")), "no grant, no wall").toBeNull();
+      host.change(asked([], [{ id: "s", level: "chat" }, { id: "f", level: "view" }]));
+      expect(host.wallBetween({ id: "own" }, sees("s"))).toBeNull();
+      expect(host.wallBetween({ id: "own" }, sees("f")), "view only").toBe("grant");
+      expect(host.wallBetween({ id: "own" }, sees("g")), "outside the grant").toBe("grant");
+      expect(host.wallBetween({ id: "own" }, { id: "own" })).toBeNull();
+    });
+
+    it("counts the audience of the target, and the grant of the owner only", () => {
+      const { host, bots } = fixture();
+      own(bots);
+      host.change(asked([], [{ id: "s", level: "chat" }]));
+      expect(host.wallBetween({ id: "own" }, { ...sees("s"), visibility: { people: ["cy@other.test"] } })).toBe("grant");
+      bots.push({ id: "bobs", name: "Seira", threadId: "t-b", defaultBot: { person: "bob@acme.test" } });
+      expect(host.wallBetween({ id: "bobs" }, sees("g")), "bob has no grant").toBeNull();
+    });
+
+    it("has no wall where grants live elsewhere", () => {
+      const { host, access, bots } = fixture({ elsewhere: true });
+      own(bots);
+      access.set(ADA, { departments: [], bots: [{ id: "s", level: "chat" }] });
+      expect(host.wallBetween({ id: "own" }, sees("g"))).toBeNull();
+    });
+  });
+
+  it("tells the host that the grants changed", () => {
+    const { host, grantsChanged } = fixture();
+    host.change(asked([], [{ id: "s", level: "chat" }]));
+    expect(grantsChanged).toHaveBeenCalledTimes(1);
   });
 
   it("follows a change at once", () => {

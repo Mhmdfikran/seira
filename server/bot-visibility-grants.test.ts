@@ -134,3 +134,21 @@ describe("a member with a grant on a Team Cloud", () => {
     expect(on(ADA, grantOf({}, { "fin-2": "chat" })).group("room-own")).toBe(false);
   });
 });
+
+describe("a file that a hidden conversation uses (AC-33)", () => {
+  const visible = () => seenBy(grantOf({ Sales: "chat" })).visible;
+
+  it("is refused to a limited member when any conversation that refers to it is hidden from them", () => {
+    expect(visible().attachment("file.png", () => ["t-fin"])).toBe(false);
+    expect(visible().attachment("file.png", () => ["t-sales", "t-fin"])).toBe(false);
+  });
+
+  it("is served when every conversation that refers to it is theirs, and when none refers to it", () => {
+    expect(visible().attachment("file.png", () => ["t-sales", "t-sales-2"])).toBe(true);
+    expect(visible().attachment("file.png", () => [])).toBe(true);
+  });
+
+  it("is still served to a member with no grant", () => {
+    expect(new VisibleSet(bots, groups, ADA).attachment("file.png", () => ["t-sales", "t-fin"])).toBe(true);
+  });
+});

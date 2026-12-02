@@ -348,6 +348,7 @@ export function createPersonInbox(deps: PersonInboxDeps) {
       if (!asker || !rep || (groupId ? !group?.memberIds.includes(botId) : !store.taskByThread(botId, threadId))) {
         return { status: 410, text: `The conversation ${item.from} asked from is gone, so the answer can't reach it.` };
       }
+      if (!deps.sees(item.person, threadId)) return { status: 404, text: "The conversation this came from is no longer one you can open, so the answer can't reach it." };
       if (group) {
         store.appendMessage(threadId, { role: "bot", kind: "text", text: `${label(threadId)}: ${text}`, relay, from: { botId: asker.id, name: asker.name, color: asker.color } });
         store.patchGroup(group.id, { unread: true });

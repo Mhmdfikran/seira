@@ -2,11 +2,15 @@
 // a grant) and Bob. Each test sets the grant it needs, tries the routes as Ada, and checks that Olive and Alex still see
 // everything. The engine is the synthetic Claude CLI.
 import { randomBytes } from "node:crypto";
-import { statSync, writeFileSync } from "node:fs";
+import { rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { launchCloudSendFixture, type CloudSendFixture, type CloudTeamFixture } from "../scripts/testing/cloud-send-fixture.ts";
 import { hostTimeout } from "./testing/host-timeout.ts";
+import { readJsonLines } from "./testing/json-lines.ts";
+
+const ENGINE = `process.env.FAKE_CLAUDE_ROOM_PLAN = process.env.FAKE_CLAUDE_FIXTURE_DIR + "/plan.json";`;
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
 const OLIVE = { email: "olive@example.com", role: "owner" as const };
 const ALEX = { email: "alex@example.com", role: "admin" as const };
@@ -56,8 +60,9 @@ async function listen(who: string) {
 }
 
 beforeAll(async () => {
-  fx = await launchCloudSendFixture({ onePasswordToken: `ops_fake-team-${randomBytes(8).toString("hex")}`, team: { id: "team-grants-1", name: "Acme" } });
+  fx = await launchCloudSendFixture({ onePasswordToken: `ops_fake-team-${randomBytes(8).toString("hex")}`, team: { id: "team-grants-1", name: "Acme", engine: ENGINE } });
   team = fx.team!;
+  writeFileSync(join(team.home, "plan.json"), "{}");
   for (const [who, member] of Object.entries({ olive: OLIVE, alex: ALEX, ada: ADA, bob: BOB, cy: CY })) {
     const paired = await team.pair(member);
     expect(paired.token, JSON.stringify(paired.body)).toBeTruthy();
@@ -227,4 +232,199 @@ describe("department grants on a Team Cloud", () => {
     expect((await as("olive", "GET", "/api/department-access")).body).toMatchObject({ unreadable: true });
     expect(await names("olive")).toContain("Sales Otter");
   }, hostTimeout(60_000));
+});
+
+type Step = { step?: { tool?: string; arguments?: Record<string, unknown> }; response?: { error?: unknown; result?: { isError?: boolean; content?: Array<{ text: string }> } } };
+type Turn = { botId: string; threadId: string; evidence: Step[]; planKey?: string };
+type Line = { id: string; role: string; text?: string };
+
+// What a limited member's turns, hand-offs, files and keys reach once a grant hides or caps a bot. The engine plays a
+// script through the real agents tools, so this proves what the server refuses, not a model's judgement.
+describe("a limited member's turns, files and keys", () => {
+  let adaSeira: Bot, adaChat = "", lynx: Bot, mole: Bot;
+  const plan = () => join(team.home, "plan.json");
+  const turns = () => readJsonLines<Turn>(`${plan()}.evidence.jsonl`);
+  const turnsOf = (botId: string) => turns().filter((one) => one.botId === botId);
+  const keyed = (key: string) => turns().find((one) => one.planKey === key);
+  const refusal = (key: string) => {
+    const one = keyed(key);
+    expect(one, `no turn ${key}`).toBeDefined();
+    const step = one!.evidence.find((entry) => entry.step);
+    expect(step?.response?.result?.isError, `${key}: ${JSON.stringify(step?.response)}`).toBe(true);
+  };
+  const lines = async (who: string, threadId: string) => ((await as(who, "GET", `/api/threads/${threadId}/messages?limit=200`)).body.messages ?? []) as Line[];
+  const idle = async () => (await Promise.all(["olive", "ada", "bob"].map((who) => bots(who)))).flat().every((one) => !(one as { busy?: boolean }).busy);
+  const say = async (who: string, bot: Bot, text: string, threadId: string) => {
+    await expect.poll(idle, { timeout: 30_000 }).toBe(true);
+    const posted = await as(who, "POST", `/api/bots/${bot.id}/messages`, { text, threadId });
+    expect(posted.status, JSON.stringify(posted.body)).toBe(202);
+  };
+  const ran = (key: string) => expect.poll(() => keyed(key) !== undefined, { timeout: 60_000 }).toBe(true);
+  const handOff = (key: string, match: string, target: string, expectError: boolean) => ({
+    key, match: [match], reply: `${key} done`,
+    steps: [{ arguments: { bot_ids: [target], message: `${key}: please help`, reason: "Ada asked" }, ...(expectError ? { expectError: true } : {}) }],
+  });
+  const fallback = (key: string) => ({ key, repeat: true, match: [""], reply: "Noted." });
+  /** The text around every mention of one conversation in a person's inbox, whatever shape the inbox takes. */
+  const inboxOf = async (who: string, threadId: string) => {
+    const text = JSON.stringify((await as(who, "GET", "/api/inbox")).body);
+    return [...text.matchAll(new RegExp(threadId, "g"))].map((hit) => text.slice(Math.max(0, hit.index! - 300), hit.index! + 300)).join("|");
+  };
+  const wholeInbox = async (who: string) => JSON.stringify((await as(who, "GET", "/api/inbox")).body);
+
+  beforeAll(async () => {
+    // The last test above leaves an unreadable grant file behind.
+    rmSync(join(team.home, ".seira", "department-access.json"), { force: true });
+    await team.relaunch();
+    adaSeira = (await bots("ada")).find((bot) => bot.defaultBot?.person === ADA.email)!;
+    expect(adaSeira, "every member has their own Seira").toBeDefined();
+    const chat = await as("ada", "POST", `/api/bots/${adaSeira.id}/tasks`, { title: "Mine" });
+    expect(chat.status, JSON.stringify(chat.body)).toBe(201);
+    adaChat = chat.body.task.threadId as string;
+    writeFileSync(plan(), JSON.stringify({
+      [otter.id]: { script: [handOff("O-CRANE", "HAND-TO-CRANE", crane.id, true), handOff("O-HERON", "HAND-TO-HERON", heron.id, false), fallback("O-ANY")] },
+      [adaSeira.id]: { script: [
+        handOff("A-CRANE", "HAND-TO-CRANE", "Ops Crane", true), handOff("A-ZEBRA", "HAND-TO-ZEBRA", "Finance Zebra", true),
+        handOff("A-HERON", "HAND-TO-HERON", "Sales Heron", false), fallback("A-ANY"),
+      ] },
+    }));
+  }, hostTimeout(120_000));
+
+  it("AC-06: starts no turn on a view bot, whichever way the message arrives", async () => {
+    await grantAda({ departments: [{ name: "Sales", level: "chat" }], bots: [{ id: crane.id, level: "view" }] });
+    const before = { lines: (await lines("olive", crane.threadId)).length, turns: turnsOf(crane.id).length };
+    expect((await as("ada", "POST", `/api/bots/${crane.id}/messages`, { text: "Hello", threadId: crane.threadId })).status).toBe(403);
+    expect((await as("ada", "POST", `/api/bots/${crane.id}/messages`, { text: "Hello again" })).status).toBe(403);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect({ lines: (await lines("olive", crane.threadId)).length, turns: turnsOf(crane.id).length }).toEqual(before);
+  });
+
+  it("AC-03: starts no turn on a bot outside the grant, and shows no trace of one", async () => {
+    await grantAda();
+    const before = { lines: (await lines("olive", zebra.threadId)).length, turns: turnsOf(zebra.id).length };
+    expect((await as("ada", "POST", `/api/bots/${zebra.id}/messages`, { text: "Hello", threadId: zebra.threadId })).status).toBe(404);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect({ lines: (await lines("olive", zebra.threadId)).length, turns: turnsOf(zebra.id).length }).toEqual(before);
+  });
+
+  it("AC-26: walls a hand-off from a bot she can chat with to a bot she can only view", async () => {
+    await grantAda({ departments: [{ name: "Sales", level: "chat" }], bots: [{ id: crane.id, level: "view" }] });
+    const before = (await lines("olive", crane.threadId)).length;
+    await say("ada", otter, "HAND-TO-CRANE please", otter.threadId);
+    await ran("O-CRANE");
+    refusal("O-CRANE");
+    await say("ada", otter, "HAND-TO-HERON please", otter.threadId);
+    await ran("O-HERON");
+    expect(keyed("O-HERON")!.evidence.find((entry) => entry.step)?.response?.result?.isError ?? false).toBe(false);
+    await expect.poll(idle, { timeout: 30_000 }).toBe(true);
+    expect(turnsOf(crane.id)).toEqual([]);
+    expect((await lines("olive", crane.threadId)).length).toBe(before);
+  }, hostTimeout(120_000));
+
+  it("AC-27: walls her own Seira from a bot the grant hides or only views", async () => {
+    await grantAda({ departments: [{ name: "Sales", level: "chat" }], bots: [{ id: crane.id, level: "view" }] });
+    await say("ada", adaSeira, "HAND-TO-CRANE please", adaChat);
+    await ran("A-CRANE");
+    refusal("A-CRANE");
+    await say("ada", adaSeira, "HAND-TO-ZEBRA please", adaChat);
+    await ran("A-ZEBRA");
+    refusal("A-ZEBRA");
+    await say("ada", adaSeira, "HAND-TO-HERON please", adaChat);
+    await ran("A-HERON");
+    expect(keyed("A-HERON")!.evidence.find((entry) => entry.step)?.response?.result?.isError ?? false).toBe(false);
+    await expect.poll(idle, { timeout: 30_000 }).toBe(true);
+    expect(turnsOf(crane.id)).toEqual([]);
+    expect(turnsOf(zebra.id)).toEqual([]);
+  }, hostTimeout(180_000));
+
+  it("AC-33: never serves Ada a file that a conversation hidden from her uses, even after she names it", async () => {
+    await grantAda();
+    const upload = await fetch(`${team.base}/api/attachments`, { method: "POST", headers: { ...fx.edge, authorization: `Bearer ${token.olive}`, "content-type": "image/png" }, body: PNG });
+    expect(upload.status).toBe(201);
+    const file = ((await upload.json()) as { path: string }).path.split(/[\\/]/).pop()!;
+    const url = `/api/attachments/${file}`;
+    await say("olive", zebra, `Here is the file ![chart](${url})`, zebra.threadId);
+    await expect.poll(async () => JSON.stringify(await lines("olive", zebra.threadId)).includes(file), { timeout: 30_000 }).toBe(true);
+    const open = (who: string) => fetch(`${team.base}${url}`, { headers: { ...fx.edge, authorization: `Bearer ${token[who]}` } });
+    expect((await open("olive")).status).toBe(200);
+    expect((await open("ada")).status).toBe(404);
+    await say("ada", adaSeira, `I found this ![mine](${url})`, adaChat);
+    await expect.poll(async () => JSON.stringify(await lines("ada", adaChat)).includes(file), { timeout: 30_000 }).toBe(true);
+    await expect.poll(idle, { timeout: 30_000 }).toBe(true);
+    expect((await open("ada")).status).toBe(404);
+  }, hostTimeout(120_000));
+
+  it("AC-29: stops a Bot API key that Ada made once her grant no longer lets her edit the bot", async () => {
+    const heronSharing = { everyone: "none", people: { [ADA.email]: "edit", [BOB.email]: "chat" } };
+    expect((await as("olive", "PUT", `/api/bots/${heron.id}/access`, heronSharing)).status).toBe(200);
+    expect((await as("olive", "PUT", `/api/bots/${otter.id}/access`, { everyone: "none", people: { [ADA.email]: "chat", [BOB.email]: "chat" } })).status).toBe(200);
+    try {
+      await grantAda({ departments: [{ name: "Sales", level: "chat" }], bots: [] });
+      const receiver = team.base.replace(/:(\d+)$/, (_: string, port: string) => `:${Number(port) + 1}`);
+      const call = (botId: string, key: string) => fetch(`${receiver}/hooks/api/bots/${botId}/messages`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ message: "Status?" }) });
+      const hers = await as("ada", "POST", `/api/bots/${heron.id}/bot-api`, { enabled: true });
+      expect(hers.status, JSON.stringify(hers.body)).toBe(200);
+      const owners = await as("olive", "POST", `/api/bots/${otter.id}/bot-api`, { enabled: true });
+      expect(owners.status, JSON.stringify(owners.body)).toBe(200);
+      expect((await call(heron.id, hers.body.key)).status).toBe(200);
+      expect((await call(otter.id, owners.body.key)).status).toBe(200);
+      await expect.poll(idle, { timeout: 30_000 }).toBe(true);
+      // The grant now caps Ada at view on Heron.
+      await grantAda({ departments: [{ name: "Sales", level: "view" }], bots: [] });
+      expect((await call(heron.id, hers.body.key)).status).toBeGreaterThanOrEqual(400);
+      expect((await call(otter.id, owners.body.key)).status).toBe(200);
+    } finally {
+      await as("olive", "POST", `/api/bots/${heron.id}/bot-api`, { enabled: false });
+      await as("olive", "POST", `/api/bots/${otter.id}/bot-api`, { enabled: false });
+      await as("olive", "PUT", `/api/bots/${heron.id}/access`, { everyone: "none", people: { [ADA.email]: "chat", [BOB.email]: "chat" } });
+    }
+  }, hostTimeout(120_000));
+
+  it("AC-32: tells Ada nothing about a bot shared with her that her grant hides", async () => {
+    await grantAda();
+    const make = async (name: string, section: string) => {
+      const created = await as("olive", "POST", "/api/bots", { name, section });
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
+      return created.body.bot as Bot;
+    };
+    lynx = await make("Sales Lynx", "Sales");
+    mole = await make("Finance Mole", "Finance");
+    for (const bot of [lynx, mole]) expect((await as("olive", "PUT", `/api/bots/${bot.id}/access`, { everyone: "none", people: { [ADA.email]: "chat" } })).status).toBe(200);
+    const stream = await listen("ada");
+    try {
+      await expect.poll(async () => (await wholeInbox("ada")).includes("Sales Lynx") || stream.text().includes("Sales Lynx"), { timeout: 15_000 }).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      for (const hidden of ["Finance Mole", mole.id, mole.threadId]) {
+        expect(await wholeInbox("ada"), hidden).not.toContain(hidden);
+        expect(stream.text(), hidden).not.toContain(hidden);
+      }
+      expect(JSON.stringify((await as("ada", "GET", "/api/notifications")).body)).not.toContain("Finance Mole");
+    } finally {
+      await stream.close();
+    }
+  }, hostTimeout(60_000));
+
+  it("AC-31: leaves Ada's inbox alone when Bob writes in a shared chat on a bot her grant hides", async () => {
+    await grantAda({ departments: [{ name: "Sales", level: "chat" }, { name: "Finance", level: "chat" }], bots: [] });
+    const shareOf = async (bot: Bot, title: string) => {
+      const opened = await as("bob", "POST", `/api/bots/${bot.id}/tasks`, { title });
+      expect(opened.status, JSON.stringify(opened.body)).toBe(201);
+      const threadId = opened.body.task.threadId as string;
+      const shared = await as("bob", "POST", `/api/bots/${bot.id}/tasks/${threadId}/share`, { with: { email: ADA.email } });
+      expect(shared.status, JSON.stringify(shared.body)).toBe(200);
+      return threadId;
+    };
+    const money = await shareOf(zebra, "Money chat");
+    const sales = await shareOf(heron, "Sales chat");
+    // Ada's grant now hides Finance; Bob keeps writing to both chats.
+    await grantAda({ departments: [{ name: "Sales", level: "chat" }], bots: [] });
+    const before = { money: await inboxOf("ada", money), sales: await inboxOf("ada", sales) };
+    await say("bob", zebra, "Money line from Bob", money);
+    await expect.poll(async () => JSON.stringify(await lines("bob", money)).includes("Money line from Bob"), { timeout: 30_000 }).toBe(true);
+    await say("bob", heron, "Sales line from Bob", sales);
+    await expect.poll(async () => JSON.stringify(await lines("bob", sales)).includes("Sales line from Bob"), { timeout: 30_000 }).toBe(true);
+    await expect.poll(idle, { timeout: 30_000 }).toBe(true);
+    expect(await inboxOf("ada", money)).toBe(before.money);
+    expect(await inboxOf("ada", sales)).not.toBe(before.sales);
+  }, hostTimeout(180_000));
 });
