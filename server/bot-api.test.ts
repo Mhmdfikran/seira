@@ -154,6 +154,18 @@ describe("how it keeps its records", () => {
   });
 });
 
+describe("keys withdrawn by a test", () => {
+  it("turns off the bots whose record the test picks, and no others (AC-29)", () => {
+    const { manager } = harness();
+    const dans = manager.enable("b1", "p_dan").key, admins = manager.enable("b2", "p_ada").key, nobody = manager.enable("b3").key;
+    expect(manager.revokeWhere((record) => record.mintedBy === "p_dan" && record.botId === "b1")).toEqual(["b1"]);
+    expect(manager.authorize("b1", dans)).toBe(false);
+    expect(manager.authorize("b2", admins)).toBe(true);
+    expect(manager.authorize("b3", nobody)).toBe(true);
+    expect(manager.revokeWhere(() => false)).toEqual([]);
+  });
+});
+
 describe("a caller's image tags", () => {
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
   it("load nothing, however they are disguised, while the plain tag on its own really would", () => {

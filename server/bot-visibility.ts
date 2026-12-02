@@ -428,9 +428,9 @@ export class VisibleSet {
       if (this.group(group.id)) return true;
       referenced = true;
     }
-    // Security invariant: a member of a shared desktop gets a file only when no conversation hidden from them uses it,
-    // so a line of their own that names a file of the owner's never opens it.
-    if (this.ownChatsOnly) {
+    // Security invariant: a member of a shared desktop, or a member limited to some departments or bots, gets a file only
+    // when no conversation hidden from them uses it, so a line of their own that names a hidden file never opens it.
+    if (this.ownChatsOnly || this.limitedToDepartments) {
       const threads = threadsReferencing(name);
       return threads.every((threadId) => this.thread(threadId)) && (threads.length > 0 || !referenced);
     }

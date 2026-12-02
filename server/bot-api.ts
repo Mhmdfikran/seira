@@ -151,6 +151,13 @@ export class BotApiManager {
     return gone;
   }
 
+  /** Turns off every bot's API whose key record the test picks. Returns the bot ids. */
+  revokeWhere(drop: (record: { botId: string; mintedBy?: string }) => boolean): string[] {
+    const gone = this.bots.filter((record) => drop(record)).map((record) => record.botId);
+    for (const botId of gone) this.disable(botId);
+    return gone;
+  }
+
   /** A deleted bot's API goes with it, its calls included. */
   removeForBot(botId: string): void {
     if (!this.bots.some((candidate) => candidate.botId === botId) && !this.attempts.some((attempt) => attempt.botId === botId)) return;
@@ -178,6 +185,11 @@ export class BotApiManager {
     if (on) record.actsAsOwner = true; else delete record.actsAsOwner;
     this.save();
     return true;
+  }
+
+  /** Who made the key, as a person key; none when a session without a person or an older key made it. */
+  minter(botId: string): string | undefined {
+    return this.bots.find((candidate) => candidate.botId === botId)?.mintedBy;
   }
 
   /** Constant-time: a wrong key costs the same as a right one, whatever it shares with it. */
