@@ -66,8 +66,8 @@ export interface BotApiHostDeps {
   hooksBaseUrl(): string;
   /** Why this person may not change the bot's API; null when they may. */
   manageRefusal(auth: RequestAuth, botId: string): string | null;
-  /** Whether the person who made this bot's key may still manage the bot; asked on every call, so a lost level counts at once. Absent: yes. */
-  minterMay?(botId: string, mintedBy: string): boolean;
+  /** Whether the person who made this bot's key may still manage the bot; asked on every call, so a lost level counts at once. Absent: yes. A key with no recorded maker passes undefined. */
+  minterMay?(botId: string, mintedBy: string | undefined): boolean;
   /** The same claim a webhook delivery makes on arrival (wakes, moves, maintenance). */
   claimRequest?(): () => void;
   /** Settings → Activity on a Team Cloud. */
@@ -106,7 +106,9 @@ function detailOf(error: unknown): string {
   return redactSecretsInText(parsed.success ? parsed.data.detail : error instanceof Error ? error.message : String(error));
 }
 
-const minter = (auth: RequestAuth) => (auth.kind === "session" ? personKey(auth.session) : undefined);
+/** The maker recorded for a key made from this machine (loopback), where no person signed in. */
+export const MACHINE_MINTER = "machine";
+const minter = (auth: RequestAuth) => (auth.kind === "session" ? personKey(auth.session) : MACHINE_MINTER);
 
 function statusOf(error: unknown): number {
   const parsed = z.object({ status: z.number().int() }).safeParse(error);
@@ -237,7 +239,7 @@ export function createBotApiHost(deps: BotApiHostDeps) {
         return true;
       }
       const minted = manager.minter(botId);
-      if (!manager.authorize(botId, bearerSecret(req)) || (minted !== undefined && deps.minterMay?.(botId, minted) === false)) {
+      if (!manager.authorize(botId, bearerSecret(req)) || deps.minterMay?.(botId, minted) === false) {
         manager.recordRefused(botId, 401, "Invalid key");
         json(res, 401, { error: "Invalid key" });
         return true;
