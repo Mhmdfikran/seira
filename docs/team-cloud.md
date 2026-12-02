@@ -750,13 +750,14 @@ guest and another person's words can't use this, and it can answer a waiting que
 The same holds for an Owner's or Admin's Seira, which reaches every bot but other people's Seiras. Nothing reaches a
 person's Seira from outside it: no other bot is told of it.
 
-**Every bot reaches every bot.** Departments are folders, not walls. Any bot can ask, hand work to or @mention any
+**Every bot reaches every bot.** Departments are folders, not walls, until an admin limits a member to chosen
+departments or bots (below, "Limiting a member to departments and bots"). Any bot can ask, hand work to or @mention any
 other bot on the team, in any department, someone's Chief included, with nothing to set up (`canReach` in
 `server/peer-roster.ts`). Each bot's roster lists them all, its own department first; a Chief's lists its own team
 first and everyone else as reachable. Reaching a bot gives no authority over it: supervision, incidents, the inbox,
-setup changes and automations follow ownership and departments as above (`hasAuthority`, `canManage`). Only two
-things narrow reach: archived bots, and the audience rule below (a bot shared with different people; a person's own Seira is the
-one exception, above). A turn in someone's
+setup changes and automations follow ownership and departments as above (`hasAuthority`, `canManage`). Only three
+things narrow reach: archived bots, the audience rule below (a bot shared with different people; a person's own Seira is the
+one exception, above), and a member's limited access (below). A turn in someone's
 private chat may ask any bot, and the work it hands on stays in that person's audience; it never hands work into a room
 or posts in one.
 
@@ -874,6 +875,42 @@ allow, folders), where it runs, its department, whom it answers to or directs, c
   their own inbox ("Ada let you chat with Payroll."); it takes effect only while the person answering can edit the bot.
   Not now changes nothing and tells nobody; they can ask again. The card is a set-answer question card
   (`card.accessRequest`), shown in each person's language, and its answer is always its own option.
+
+### Limiting a member to departments and bots
+
+An admin can limit a User to chosen departments and bots, as on a self-hosted server
+([Inviting people](self-hosting.md#inviting-people)). The choices live on the team's own server, in
+`department-access.json` in its data folder (mode 0600), one entry per member's sign-in address
+(`server/host/department-access-host.ts`). `GET` and `PUT /api/department-access` read and change them, for the team's
+admins only. A member with no entry sees the whole team, as before.
+
+- **What it limits.** A limited member sees a bot only when it is shared with them and its department, or the bot
+  itself, is chosen. Each choice has a level. Can view caps the bot at view, whatever its sharing gives. Can chat keeps
+  the level its sharing gives (chat or edit). A room shows only when every bot in it shows and its department, or every
+  bot in it, is chosen. Every other bot, room, conversation, routine and file answers as one that does not exist.
+- **It never widens.** A choice narrows what sharing gives and never shares a bot. A choice that names a bot not
+  shared with that person is refused (400 *"Share Quotes with this person first."*), and the bot's sharing stays as it
+  was. Share it in the Share dialog first.
+- **One person at a time.** Each entry is one address; `@domain` is refused. An address that has not signed in yet
+  may get an entry, so an admin can limit someone before they join.
+- **Admins see everything.** The Owner and each Admin see the whole team whatever is stored, and an entry for one is
+  refused.
+- **Their own Seira stays.** A member's own Seira is theirs, at its own level, whatever is chosen.
+- **Team files.** A limited member gets 403 from team files. A conversation that any limited member can read starts
+  its turns with no team files folder in the bot's box and no team files line in the bot's instructions
+  (`limitedReader`). The bot box does the confining: on a team server without it, a bot's commands can still reach the
+  folder on disk.
+- **Bot to bot.** As on a self-hosted server, a bot in a chosen department reaches only bots of its own department,
+  and a bot chosen for a member reaches only bots that member sees too (`wallBetween`). A person's own Seira hands
+  work on for its person as before (above).
+- **Relayed messages.** A message another app relays for a limited member needs Can chat on that bot in their choices
+  too.
+- **Leaving.** When the Admin reports that a member left, their entry goes. Joining again starts with the whole team.
+- **Cannot be read.** If the file cannot be read, members see only their own Seira, every change answers 409, no turn
+  gets team files, and no bot hands work to another bot, until the file is fixed.
+
+A hosted workspace whose members the Admin manages keeps no choices: `GET /api/department-access` answers
+`available: false` there.
 
 ## Whoever asked owns the run
 
