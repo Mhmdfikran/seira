@@ -76,6 +76,30 @@ describe("the maker of a Bot API key on a Team Cloud", () => {
     expect(check([{ ...OLIVE, lastSeenAt: NOW + KEY_MAKER_WORD_MS }], { now: NOW + KEY_MAKER_WORD_MS + 1 })("scout", "p_olive")).toBe(true);
   });
 
+  it("refuses a maker the Admin said is not in the team, while the directory still names them", () => {
+    const may = keyMakerMay({ team: true, keyOf, people: () => [OLIVE, ADA], memberEdits: () => true, now: () => NOW, removed: (mintedBy) => mintedBy === keyOf(ADA.email) });
+    expect(may("scout", keyOf(ADA.email))).toBe(false);
+    expect(may("scout", keyOf(OLIVE.email))).toBe(true);
+  });
+
+  it("holds a removal in memory when the directory or the keys cannot be written, and runs every step", () => {
+    const revoked: string[] = [], seen: string[] = [];
+    let leftFails = true, revokeFails = true;
+    const word = keyMakerRoster({ people: { seen: (email) => { seen.push(email); }, everyone: () => [] }, keyOf,
+      keys: { makers: () => [], revokeMintedBy: (person) => { revoked.push(person); if (revokeFails) throw new Error("keys not written"); } },
+      left: () => { if (leftFails) throw new Error("directory not written"); } });
+    expect(() => word.notInTeam(ADA.email)).toThrow("directory not written");
+    expect(revoked, "the keys are still switched off after the directory fails").toEqual([keyOf(ADA.email)]);
+    expect(word.removed(keyOf(ADA.email))).toBe(true);
+    leftFails = false;
+    expect(() => word.notInTeam(ADA.email)).toThrow("keys not written");
+    expect(word.removed(keyOf(ADA.email))).toBe(true);
+    revokeFails = false;
+    word.vouched(ADA.email, "member");
+    expect(word.removed(keyOf(ADA.email)), "the Admin names them in the team again").toBe(false);
+    expect(seen).toEqual([ADA.email]);
+  });
+
   it("names for the roster check each maker of a key that still works, never one who left or made no key", () => {
     expect(keyMakerAddresses([OLIVE, ALI, { ...ADA, leftAt: 1 }], keyOf, ["p_ali", "p_ada", "p_mallory"])).toEqual(["ali@acme.test"]);
   });
@@ -87,7 +111,7 @@ describe("a key maker's authority over time, with no session", () => {
   afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 
   /** The server's wiring: the team directory, the keys, the roster check with no session to ask about, and the check at each call. */
-  function team(roster: Record<string, string | null>) {
+  function team(roster: Record<string, string | null>, faults: { left?: boolean; keys?: boolean } = {}) {
     const people = createTeamPeople(dir, () => clock), keys = new BotApiManager({ file: join(dir, "bot-api.json"), now: () => clock });
     const asked: string[][] = [];
     let down = false;
@@ -97,10 +121,14 @@ describe("a key maker's authority over time, with no session", () => {
       asked.push(emails);
       return Response.json({ members: Object.fromEntries(emails.map((email) => [email, roster[email] ?? null])) });
     }) as unknown as typeof fetch;
+    // A disk that refuses writes: the directory or the key file throws, as a failed save does.
+    const word = keyMakerRoster({ people, keyOf,
+      keys: { makers: () => keys.makers(), revokeMintedBy: (person) => { if (faults.keys) throw new Error("bot-api.json not written"); return keys.revokeMintedBy(person); } },
+      left: (email) => { if (faults.left) throw new Error("team-people.json not written"); people.left(email); } });
     const check = startTeamRoster({ machineId: "cm-home", adminOrigin: "https://cloud.example.test", secret: "s".repeat(43), fetchImpl, now: () => clock, setTimer: () => ({}), clearTimer: () => {},
       sessions: { membersToVouch: () => [], vouchMember: () => {}, revokeMember: () => 0 },
-      ...keyMakerRoster({ people, keyOf, keys, left: (email) => people.left(email) }) }).check;
-    const may = keyMakerMay({ team: true, keyOf, people: () => people.everyone(), memberEdits: (email, botId) => email === ADA.email && botId === "scout", now: () => clock });
+      vouched: word.vouched, notInTeam: word.notInTeam, keyMakers: word.keyMakers }).check;
+    const may = keyMakerMay({ team: true, keyOf, people: () => people.everyone(), memberEdits: (email, botId) => email === ADA.email && botId === "scout", now: () => clock, removed: word.removed });
     return { people, keys, check, may, asked, setDown: (value: boolean) => { down = value; } };
   }
 
@@ -130,6 +158,31 @@ describe("a key maker's authority over time, with no session", () => {
     expect(keys.authorize("scout", key)).toBe(false);
     expect(may("scout", keyOf(ADA.email))).toBe(false);
     expect(createTeamPeople(dir).gone(ADA.email), "kept across a restart").toBe(true);
+  });
+
+  it("enforces a removal when the directory and the keys cannot be written, still applies the next maker's word, and writes it at a later check", async () => {
+    const faults = { left: true, keys: true };
+    const { people, keys, check, may, asked } = team({ [ALI.email]: "member" }, faults);
+    // The newest word comes first, so Ada, whose removal fails, is answered before Ali.
+    people.seen(ALI.email, "admin");
+    people.seen(ADA.email, "member");
+    const { key } = keys.enable("scout", keyOf(ADA.email));
+    keys.enable("ledger", keyOf(ALI.email));
+    clock += TEAM_ROSTER_EVERY_MS;
+    await check();
+    expect(asked).toEqual([[ADA.email, ALI.email]]);
+    expect(people.gone(ADA.email), "the directory could not record it").toBe(false);
+    expect(keys.authorize("scout", key), "the key file could not drop it").toBe(true);
+    expect(may("scout", keyOf(ADA.email)), "the Admin's word still refuses the key").toBe(false);
+    expect(people.everyone().find((one) => one.email === ALI.email)?.role, "the next maker after the failure").toBe("member");
+    expect(may("ledger", keyOf(ALI.email))).toBe(false);
+    faults.left = false; faults.keys = false;
+    clock += TEAM_ROSTER_EVERY_MS;
+    await check();
+    expect(asked[1], "a maker whose removal was not written is asked about again").toContain(ADA.email);
+    expect(people.gone(ADA.email)).toBe(true);
+    expect(keys.authorize("scout", key)).toBe(false);
+    expect(may("scout", keyOf(ADA.email))).toBe(false);
   });
 
   it("keeps a key while the Admin answers, stops it after a day without an answer, and starts it at the next answer", async () => {

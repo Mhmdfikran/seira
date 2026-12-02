@@ -24,6 +24,8 @@ export interface KeyMakerDeps {
   /** Whether this member may edit the bot now: its sharing and their grant. */
   memberEdits: (email: string, botId: string) => boolean;
   now?: () => number;
+  /** Makers the Admin said are not in the team (keyMakerRoster), refused even when the directory could not record it. */
+  removed?: (mintedBy: string) => boolean;
 }
 
 /** The check at each Bot API call: may a key that `mintedBy` made still drive `botId`? */
@@ -32,6 +34,7 @@ export function keyMakerMay(deps: KeyMakerDeps): (botId: string, mintedBy: strin
     if (!deps.team || mintedBy === MACHINE_MINTER) return true;
     if (mintedBy === undefined) return false;
     try {
+      if (deps.removed?.(mintedBy)) return false;
       const person = deps.people()?.find((one) => deps.keyOf(one.email) === mintedBy);
       if (!person || person.leftAt !== undefined || (deps.now ?? Date.now)() - person.lastSeenAt > KEY_MAKER_WORD_MS) return false;
       return person.role !== "member" || deps.memberEdits(person.email, botId);
@@ -49,17 +52,33 @@ export function keyMakerAddresses(people: readonly KeyMakerPerson[], keyOf: (ema
 }
 
 /** What the roster check (cloud-team-roster.ts) tells the directory and the keys: the directory keeps each role the Admin
- * reports; an address the Admin says is not in the team loses its keys and is recorded as left, as a member-left notice
- * does; and the check asks about every maker of a key that still works. */
+ * reports; an address the Admin says is not in the team is recorded as left, as a member-left notice does, and loses its
+ * keys; and the check asks about every maker of a key that still works. A removal is held in memory first, so `removed`
+ * refuses the maker's keys even when the directory or the keys cannot be written; each later step runs even when an
+ * earlier one fails, and the first failure is thrown for the roster check to log. */
 export function keyMakerRoster(deps: {
   people: { seen(email: string, role: TeamRole): void; everyone(): readonly KeyMakerPerson[] } | null;
   keyOf: (email: string) => string;
   keys: { makers(): Iterable<string>; revokeMintedBy(person: string): unknown };
   left: (email: string) => void;
 }) {
+  /** The person keys the Admin said are not in the team, until it names them in the team again. */
+  const removed = new Set<string>();
   return {
-    vouched: (email: string, role: TeamRole): void => deps.people?.seen(email, role),
-    notInTeam: (email: string): void => { deps.keys.revokeMintedBy(deps.keyOf(email)); deps.left(email); },
+    vouched: (email: string, role: TeamRole): void => {
+      removed.delete(deps.keyOf(email));
+      deps.people?.seen(email, role);
+    },
+    notInTeam: (email: string): void => {
+      const person = deps.keyOf(email);
+      removed.add(person);
+      let failure: unknown = null;
+      for (const run of [() => deps.left(email), () => { deps.keys.revokeMintedBy(person); }]) {
+        try { run(); } catch (error) { failure ??= error; }
+      }
+      if (failure !== null) throw failure;
+    },
     keyMakers: (): string[] => keyMakerAddresses(deps.people?.everyone() ?? [], deps.keyOf, deps.keys.makers()),
+    removed: (mintedBy: string): boolean => removed.has(mintedBy),
   };
 }

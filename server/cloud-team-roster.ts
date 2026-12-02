@@ -75,10 +75,14 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
     return [...rest.slice(start), ...rest.slice(0, start)].slice(0, TEAM_ROSTER_MAX);
   };
 
+  /** A list to ask about, or none when it cannot be read: the other list is still asked about. */
+  const listOf = (read: () => string[]): string[] => {
+    try { return read(); } catch (error) { log(`team roster: could not list whom to ask about (${error instanceof Error ? error.message : String(error)})`); return []; }
+  };
   const ask = async (): Promise<void> => {
-    const recent = options.sessions.membersToVouch(TEAM_ROSTER_MAX);
+    const recent = listOf(() => options.sessions.membersToVouch(TEAM_ROSTER_MAX));
     if (recent.length) await askAbout(recent);
-    const makers = makersToAsk(recent);
+    const makers = listOf(() => makersToAsk(recent));
     if (makers.length) await askAbout(makers);
   };
 
@@ -106,11 +110,16 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
     try { parsed = text.length > ANSWER_MAX_BYTES ? answerSchema.safeParse(null) : answerSchema.safeParse(JSON.parse(text)); } catch { parsed = answerSchema.safeParse(null); }
     if (!parsed.success) { log("team roster: the Admin's answer can't be read"); return; }
     let left = 0;
+    // Each step runs on its own: one that fails (a file that cannot be written) never keeps the other steps, or the other
+    // addresses, from the Admin's word.
+    const step = (run: () => void) => {
+      try { run(); } catch (error) { log(`team roster: could not apply the Admin's answer (${error instanceof Error ? error.message : String(error)})`); }
+    };
     for (const email of emails) {
       if (!Object.hasOwn(parsed.data.members, email)) continue;
       const role = parsed.data.members[email];
-      if (role === null) { left += options.sessions.revokeMember(email); options.notInTeam?.(email); }
-      else if (isTeamRole(role)) { options.sessions.vouchMember(email, role); options.vouched?.(email, role); }
+      if (role === null) { step(() => options.notInTeam?.(email)); step(() => { left += options.sessions.revokeMember(email); }); }
+      else if (isTeamRole(role)) { step(() => options.vouched?.(email, role)); step(() => options.sessions.vouchMember(email, role)); }
     }
     if (left) log(`team roster: ${left} session(s) ended for people no longer in the team`);
   };
