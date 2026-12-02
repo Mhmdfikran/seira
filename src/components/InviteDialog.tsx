@@ -9,6 +9,7 @@ import { planPrice } from "@/lib/cloud-plan";
 import { inviteAddsToBot } from "@/lib/invite-access";
 import { pageIsThisComputer } from "@/lib/companion-bridge";
 import { inviteChips, splitAddresses, type InviteChip } from "@/lib/invite-emails";
+import { personNeedsCode, serverGivesPersonCodes } from "@/lib/person-code";
 import { seatView } from "@/lib/invite-seats";
 import { inviteEntries, loadDepartmentChoices, openFolderDepartments, saveDepartmentAccess, type DepartmentChoices } from "@/lib/department-access";
 import type { PeoplePlanStatus } from "../../shared/people-plan";
@@ -17,6 +18,7 @@ import { Segmented } from "./bot-panel/rows";
 import { EmailChips } from "./EmailChips";
 import { inviteLink } from "./InviteLink";
 import { KeyField, planDate } from "./PeoplePlan";
+import { PersonCodePanel } from "./PersonCodePanel";
 import { Select } from "./Select";
 import { SettingsLook } from "./SettingsPrimitives";
 import type { SignInLists } from "./SignInAccessCard";
@@ -45,6 +47,14 @@ function sendLabel(count: number): string {
 
 function SentRow({ sent }: { sent: Sent }) {
   const { state, copy } = useCopyFeedback(sent.link);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [serverOffers, setServerOffers] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (!sent.entry.startsWith("@")) void api("/api/config").then((config) => { if (live) setServerOffers(serverGivesPersonCodes(config)); }).catch(() => {});
+    return () => { live = false; };
+  }, [sent.entry]);
+  const codeOffered = serverOffers && personNeedsCode({ isDomain: sent.entry.startsWith("@"), devices: 0 });
   return (
     <li data-invite-sent={sent.entry} className="rounded-lg border border-hairline/40 bg-inset p-3 text-[13px]">
       <div dir="auto" className="truncate font-medium text-ink">{sent.entry}</div>
@@ -55,6 +65,8 @@ function SentRow({ sent }: { sent: Sent }) {
           {t(state === "copied" ? "people.copied" : state === "failed" ? "common.copyFailed" : "people.copy")}
         </button>
       </div>
+      {codeOffered && <button type="button" data-invite-code={sent.entry} onClick={() => setCodeOpen(true)} className={`${TEXT_BUTTON} mt-1`}>{t("personCode.button")}</button>}
+      {codeOpen && <PersonCodePanel entry={sent.entry} onClose={() => setCodeOpen(false)} />}
     </li>
   );
 }
