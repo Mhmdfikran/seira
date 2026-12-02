@@ -71,7 +71,7 @@ import {
   messageAttachmentName,
   messageFileRoots,
 } from "./message-file.ts";
-import { avatarImageStatus } from "./avatar-image.ts"; import { assignmentReadRefusal } from "./assignment-read.ts";
+import { avatarImageStatus } from "./avatar-image.ts"; import { ownerServicesForClient } from "./config-client-view.ts"; import { assignmentReadRefusal } from "./assignment-read.ts";
 import { imageGenerationReady, imageSlotConfigured } from "./image-generation.ts";
 import { IMAGE_DEFAULT_MODELS } from "../shared/image-generation.ts";
 import { createImageToolRoutes } from "./routes/image-tools.ts"; import { createMeetingsHost } from "./host/meetings-host.ts"; import { meetingsUnavailablePrompt } from "./meetings/prompt.ts";
@@ -4796,17 +4796,21 @@ function broadcast(payload: Record<string, unknown>, options: { adminOnly?: bool
   // Members get config as configured-or-not and every bot without its server alias.
   const clientPayload = options.adminOnly ? null : kind === "config" ? configForAccess(payload as ReturnType<typeof configStatus>, false) : memberFramePayload(payload);
   const clientFrame = clientPayload === null ? null : clientPayload === payload ? frame : `id: ${STREAM_ID}:${seq}\ndata: ${JSON.stringify({ ...clientPayload, seq })}\n\n`;
-  replayBuffer.push({ seq, kind, frame, clientFrame, payload, ...(options.person ? { person: options.person } : {}), ...(options.frames ? { frames: options.frames } : {}) }); if (kind === "notify") phonePush.offer({ notification: payload.notification, seq }, (key) => pushReaches(key, payload, seq, options)); if (kind === "notify" || kind === "bot" || kind === "runtime") phoneActivity.offer(payload, (key) => pushReaches(key, payload, seq, options));
+  const memberPayload = kind === "config" && clientPayload !== null ? clientPayload : undefined;
+  replayBuffer.push({ seq, kind, frame, clientFrame, payload, ...(memberPayload ? { memberPayload } : {}), ...(options.person ? { person: options.person } : {}), ...(options.frames ? { frames: options.frames } : {}) }); if (kind === "notify") phonePush.offer({ notification: payload.notification, seq }, (key) => pushReaches(key, payload, seq, options)); if (kind === "notify" || kind === "bot" || kind === "runtime") phoneActivity.offer(payload, (key) => pushReaches(key, payload, seq, options));
   const ownGroups: OwnGroupFrames = new Map();
   for (const client of Array.from(sseClients)) {
     if (!wants(client, kind, options.frames) || !teamOwners.reaches(client.ask, payload) || !streamFor(client, options.person)) continue;
     // Admin-only frames (clientFrame null) never reach members, and a member never falls back to the admin frame.
     const out = CLOUD_TEAM && kind === "config" && clientFrame !== null ? teamConfigFrame(client, seq, payload)
-      : memberFrame(client, seq, payload, client.admin ? frame : clientFrame, ownGroups);
+      : memberFrame(client, seq, streamPayload(client, payload, memberPayload), client.admin ? frame : clientFrame, ownGroups);
     if (out === null) continue;
     if (deliverSseFrame(client, kind, out) === "disconnected") client.close();
   }
 }
+
+/** A config frame is narrowed from the member view for every client session, never from the admin payload. */
+const streamPayload = (client: Pick<StreamView, "admin">, payload: Record<string, unknown>, memberPayload?: Record<string, unknown>) => (client.admin || !memberPayload ? payload : memberPayload);
 
 /** A Team Cloud's config frame is each person's own: it carries their profile as "you". */
 function teamConfigFrame(client: SseClient, seq: number, payload: Record<string, unknown>): string {
@@ -11620,8 +11624,9 @@ function configForAccess(status: ReturnType<typeof configStatus>, admin: boolean
   const onboarding = CLOUD_TEAM ? teamOnboarding(status.onboarding, session, teamWelcome) : status.onboarding;
   if (admin) return CLOUD_TEAM ? { ...status, profile, onboarding, ...(status.browserEngine ? { browserEngine: { ...status.browserEngine, proxyEditable: session?.teamRole === "owner" } } : {}) } : status;
   // Client sessions get configured-or-not only: no SSH alias, email, browser partition id or sign-in list.
+  const client = withoutKeyHints(status);
   return {
-    ...withoutKeyHints(status),
+    ...client, ...ownerServicesForClient(client),
     edition: { edition: status.edition.edition, features: status.edition.features },
     signIn: { admins: [], members: [] }, live: liveSettingsForClient(status.live), everyBotRules: undefined,
     vps: { configured: status.vps.configured, sshAlias: "" },
@@ -14621,7 +14626,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
           const frame = CLOUD_TEAM && buffered.kind === "config" && buffered.clientFrame !== null && buffered.payload
             ? teamConfigFrame(client, buffered.seq, buffered.payload)
             : buffered.payload
-              ? memberFrame(client, buffered.seq, buffered.payload, client.admin ? buffered.frame : buffered.clientFrame)
+              ? memberFrame(client, buffered.seq, streamPayload(client, buffered.payload, buffered.memberPayload), client.admin ? buffered.frame : buffered.clientFrame)
               : client.admin
                 ? buffered.frame
                 : buffered.clientFrame;
