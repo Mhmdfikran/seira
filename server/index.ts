@@ -477,7 +477,7 @@ import { createOutboundHold, OUTBOUND_HOLD_MS, type OutboundHoldAnswer } from ".
 import { connectorCallsIn, outboundCallsIn } from "../shared/outbound.ts";
 import { connectorAccessDecision } from "../shared/connector-scopes.ts"; import { connectedAppsPrompt } from "./connected-apps-prompt.ts";
 import { bindThreadLogCapProvider, threadLogCapOrDefault } from "./thread-log-rotation.ts";
-import { listenWebhookIngress, type WebhookIngress } from "./webhook-ingress.ts"; import { createBotApiHost } from "./bot-api-host.ts"; import { BotApiManager } from "./bot-api.ts"; import { BOT_API_PARTS, BOT_API_REFUSAL, BOT_API_TOOLS, botApiRouteRefused } from "./bot-api-fence.ts";
+import { listenWebhookIngress, type WebhookIngress } from "./webhook-ingress.ts"; import { createBotApiHost, MACHINE_MINTER } from "./bot-api-host.ts"; import { BotApiManager } from "./bot-api.ts"; import { BOT_API_PARTS, BOT_API_REFUSAL, BOT_API_TOOLS, botApiRouteRefused } from "./bot-api-fence.ts";
 import { addressFor } from "./webhook-address.ts";
 import { assertModelVariantSupported, memberTurnSelection } from "./member-turn.ts";
 import { WebhookManager } from "./webhooks.ts";
@@ -609,7 +609,7 @@ import { appSettingDecisionText, createAppSettings } from "./app-settings/host.t
 import { routeBackedRegistry } from "./app-settings/registry.ts";
 import { createTrustAnswers } from "./host/trust-answers.ts";
 import { createInternalThreadRoutes } from "./routes/internal-threads.ts";
-import { createTodosRuntime } from "./todo-runner.ts"; import { createTodoReads } from "./host/todo-reads.ts"; import type { TodoPerson, TodoRecord } from "./todos.ts"; import type { BotAccessLevel } from "../shared/bot-access.ts"; import { ownerMayHand } from "./host/personal-reach.ts"; import { defaultBotPerson } from "../shared/default-bot.ts"; import { TodoError, type TodoRoutines } from "./host/todos-host.ts"; import { createTodoRoutes } from "./routes/todos.ts"; import { createInternalTodoRoutes } from "./routes/internal-todos.ts";
+import { createTodosRuntime } from "./todo-runner.ts"; import { createTodoReads } from "./host/todo-reads.ts"; import { todoVisible, type TodoPerson, type TodoRecord } from "./todos.ts"; import type { BotAccessLevel } from "../shared/bot-access.ts"; import { ownerMayHand } from "./host/personal-reach.ts"; import { defaultBotPerson } from "../shared/default-bot.ts"; import { TodoError, type TodoRoutines } from "./host/todos-host.ts"; import { createTodoRoutes } from "./routes/todos.ts"; import { createInternalTodoRoutes } from "./routes/internal-todos.ts";
 import { PendingSuggestedReplies, personStartedTurn } from "./suggested-replies-pending.ts";
 import { offerTaskSuggestions, TaskSuggestionTurns } from "./task-suggestions.ts"; import { createTaskSuggestionRoutes } from "./routes/task-suggestions.ts";
 import { createBrowserEvidenceRoutes } from "./routes/browser-evidence.ts";
@@ -981,7 +981,7 @@ const CLOUD_OWNER_KEY = CLOUD_PERSONAL ? `p_${createHash("sha256").update(`cloud
 /** Settled at boot once routines load (settleCloudHome); only `proven` feeds lending and memory. */
 let cloudEarlierOwners: Pick<CloudOwnership, "adopted" | "proven"> = { adopted: new Set(), proven: new Set() };
 /** Until it is settled, a Cloud home counts as shared. */
-let cloudHome: ReturnType<typeof settleCloudHome> | null = null; const teamHost = createCloudTeamHost({ team: CLOUD_TEAM, dataDir: DATA_DIR, store: { groupByThread: (threadId) => store.groupByThread(threadId), get bots() { return store.bots; } }, engineHomes, box: botBox, teamFiles: (botId, threadId) => (departmentAccess.limitedReader(threadId) ? null : teamFilesHost.boxFolder(botId)), starters: threadStarters, shares: conversationShares, markers: new Set([CLOUD_NOBODY_KEY, CLOUD_OUTSIDE_KEY]), language: appLanguage,
+let cloudHome: ReturnType<typeof settleCloudHome> | null = null; const teamHost = createCloudTeamHost({ team: CLOUD_TEAM, dataDir: DATA_DIR, store: { groupByThread: (threadId) => store.groupByThread(threadId), botByThread: (threadId) => store.botByThread(threadId), get bots() { return store.bots; } }, limitedReader: (threadId) => departmentAccess.limitedReader(threadId), engineHomes, box: botBox, teamFiles: (botId, threadId) => (departmentAccess.limitedReader(threadId) ? null : teamFilesHost.boxFolder(botId)), starters: threadStarters, shares: conversationShares, markers: new Set([CLOUD_NOBODY_KEY, CLOUD_OUTSIDE_KEY]), language: appLanguage,
   serverProfile: { read: () => cfg.profile, clear: () => { adminActorScope.exit(() => saveConfig({ profile: { name: "", email: "", aboutMe: "", avatarUrl: "" } })); Object.assign(cfg, loadConfig()); } } }); const teamFilesHost = createTeamFilesHost({ team: CLOUD_TEAM, dataDir: DATA_DIR, bots: () => store.bots, boxOn: () => botBox.enabled(), askerOf: (threadId) => runOwners.asker(threadId)?.person ?? teamHost.ownerOf(threadId) }); const vaultReaders = createVaultReaders({ team: CLOUD_TEAM !== null, audienceOf: (threadId) => teamHost.audienceOf(threadId), personOf: actorKey, memberThread: (threadId) => !CLOUD_HOME && memberTurns.driven(threadId) });
 const teamOwners = createTeamOwners({ team: CLOUD_TEAM, dataDir: DATA_DIR, sessions, store: () => store, audienceOf: (threadId) => teamHost.audienceOf(threadId), starters: threadStarters }); const seiraOwnChat = createSeiraOwnChat({ bots: () => store.bots, starters: threadStarters, personKey: (email) => personKey({ id: "", email }), moveNotes: (from, to, person) => moveMemoryLayer(from, to, personLanguages.forLine(person)) });
 const personRooms = createPersonRooms({ reads: CLOUD_TEAM ? createRoomReads(DATA_DIR, (person) => { botOrders?.forgetPerson(person); forgetNotificationReader(person); }) : null, store: () => store, newestMessageId: (threadId) => readCursor(threadId).lastReadMessageId, publicGroupState, broadcast, shared: (threadId) => teamHost.privateTo(threadId) === null || conversationShares.readers(threadId) !== null, wireBot: (botId) => { const bot = store.bot(botId); return bot ? wireBot(bot) : null; } });
@@ -5285,9 +5285,9 @@ const cacheKeepWarm = createCacheKeepWarm({
   },
   busy: ({ threadId, botId }) => threadBusy(botId, threadId) || botHasActiveTurn(botId) || Boolean(store.groupByThread(threadId)?.busyBotId),
   overBudget: () => spendState(cfg, DATA_DIR)?.exceeded === true || usageCapGate.refusal(undefined, false) !== null,
-  ping: async ({ threadId, instanceId }, signal) => {
+  ping: async ({ threadId, instanceId, botId }, signal) => {
     const warm = registry.get(instanceId)?.adapter.cacheKeepWarm;
-    return warm ? warm.ping(threadId, { signal }) : { ok: false, reason: "this engine cannot keep its cache warm" };
+    return warm ? warm.ping(threadId, { signal, botId }) : { ok: false, reason: "this engine cannot keep its cache warm" };
   },
   hold: ({ threadId, instanceId }, until) => { registry.get(instanceId)?.adapter.cacheKeepWarm?.hold(threadId, until); },
   book: bookForkUsage,
@@ -8236,7 +8236,7 @@ async function beginTurn(
         { id: "profile", label: "Profile changes", text: profilePrompt },
         { id: "learn", label: "Skill authoring", text: learnPrompt },
         { id: "section-context", label: "Section context", text: sectionContextSystemPrompt(bot.section) },
-        { id: "team-memory", label: "Team memory", text: teamMemory.systemPrompt(bot.section) + (integrations.agents ? TEAM_MEMORY_PROMPT : "") },
+        { id: "team-memory", label: "Team memory", text: teamMemory.systemPrompt(bot.section, teamNoteShownInTurn(threadId)) + (integrations.agents ? TEAM_MEMORY_PROMPT : "") },
         // Volatile, so a teammate starting or finishing never changes the stable half.
         teamAvailabilityPart(coordinationPrompt ? sectionPeers : []),
         { id: "recent", label: "Recent work", text: recentWorkPrompt(recentWork(recentWorkSources(bot), bot, { userName: CLOUD_TEAM ? teamHost.personName(teamConversationPerson(threadId)) ?? "the team" : cfg.profile?.name?.trim() || "User", currentThreadId: threadId, ...recentWorkFilter(threadId) })) },
@@ -9073,7 +9073,7 @@ async function resolveAndSendTeamSetup(res: ServerResponse, args: { botId: strin
 
 const { mcpRequests, mcpSignInCards, mcpServerDeps, resolveAndSendMcp, mcpServerResponse, mcpPolicyRefusal } = createMcpChat({ store, cfg, mcpOAuth, teamConnections, mcpServersHost, managedPolicy,
   secretCards: () => secretCards, mcpConfig: () => mcpConfig, teamCloud: Boolean(CLOUD_TEAM), threadLanguage, answerCardNode, followCard: (threadId, from, to) => coordinator.followCard(threadId, from, to), fullAccessForSource, cloudGuestDriven, liveTurnByThread, broadcast,
-  publicOrigins: () => [CLOUD_HOME?.publicOrigin, hostedWorkspaceConfiguration()?.tenant.origin, savedCustomDomain(), FALLBACK_PUBLIC_URL], threadVisible: (auth, threadId) => visibleTo(viewerFor(auth)).thread(threadId), lending: () => lentMcp });
+  publicOrigins: () => [CLOUD_HOME?.publicOrigin, hostedWorkspaceConfiguration()?.tenant.origin, savedCustomDomain(), FALLBACK_PUBLIC_URL], threadVisible: (auth, threadId) => visibleTo(viewerFor(auth)).thread(threadId), botShownInTurn: (threadId, botId) => turnReadersPass(threadId, (visible) => visible.bot(botId)), lending: () => lentMcp });
 const routineTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 function sendRoutineResolution(
   res: ServerResponse,
@@ -9279,7 +9279,7 @@ const webhooks = new WebhookManager({
     if (!forceNew && trigger.resultsThreadId && store.taskByThread(trigger.botId, trigger.resultsThreadId)) return trigger.resultsThreadId;
     return store.createTask(trigger.botId, "Updates", false)?.threadId;
   }, ...createWebhookRoomPost({ store, cfg, roomTalks }) });
-const webhookRequests = new WebhookRequestService({ store, webhooks, botName: (botId) => store.bot(botId)?.name ?? "the bot" }); const botApi = createBotApiHost({ store, manager: botApiManager, actsAsOwner: { available: botApiAsOwnerAvailable, refusal: (auth) => !botApiAsOwnerAvailable() ? "A key can act as the owner only on a server one person uses (no members and at most one admin, named by address), not on a team's Cloud or a shared or hosted workspace." : (sharedWorkspaceFullAccessEnabled() ? auth.scopes.includes("admin") : ownHome.owner(auth) || (CLOUD_PERSONAL && cloudOwnerSession(auth)) || (auth.kind === "loopback" && auth.trust !== "service" && auth.scopes.includes("admin") && !CLOUD_HOME)) ? null : "Only this server's owner can let a key act as them." }, startTurn, threadBusy, canStart: canAdmitDirectTurn, canConfine: (botId) => registry.get(store.bot(botId)?.modelSelection.instanceId ?? "")?.adapter.capabilities.guestTurns === "confined", discard: (botId, threadId) => { store.deleteTask(botId, threadId); }, included: () => !cloudPlanTier.starter(), opened: (threadId) => { if (CLOUD_OWNER_KEY) threadStarters.set(threadId, CLOUD_OWNER_KEY); }, hooksBaseUrl: () => webhookIngressStatus().baseUrl, minterMay: (botId, mintedBy) => { if (!CLOUD_TEAM) return true; const one = (teamOwners.people?.list() ?? []).find((person) => personKey({ id: "", email: person.email }) === mintedBy); return !one || one.role !== "member" || visibleTo({ kind: "member", email: one.email }).level(botId) === "edit"; }, manageRefusal: (auth, botId) => auth.scopes.includes("admin") || (CLOUD_TEAM && levelOf(auth, botId) === "edit") ? null : refusalFor(store.bot(botId)?.name ?? "this bot", "edit").error, claimRequest: () => { cloudPower?.arrived("/hooks", {}); moveFreeze.assertTurns(); return workspaceMaintenance.request(); }, record: (auth, row) => appendAdminAction(DATA_DIR, { ...row, actor: decisionActorFor(auth) }) });
+const webhookRequests = new WebhookRequestService({ store, webhooks, botName: (botId) => store.bot(botId)?.name ?? "the bot" }); const botApi = createBotApiHost({ store, manager: botApiManager, actsAsOwner: { available: botApiAsOwnerAvailable, refusal: (auth) => !botApiAsOwnerAvailable() ? "A key can act as the owner only on a server one person uses (no members and at most one admin, named by address), not on a team's Cloud or a shared or hosted workspace." : (sharedWorkspaceFullAccessEnabled() ? auth.scopes.includes("admin") : ownHome.owner(auth) || (CLOUD_PERSONAL && cloudOwnerSession(auth)) || (auth.kind === "loopback" && auth.trust !== "service" && auth.scopes.includes("admin") && !CLOUD_HOME)) ? null : "Only this server's owner can let a key act as them." }, startTurn, threadBusy, canStart: canAdmitDirectTurn, canConfine: (botId) => registry.get(store.bot(botId)?.modelSelection.instanceId ?? "")?.adapter.capabilities.guestTurns === "confined", discard: (botId, threadId) => { store.deleteTask(botId, threadId); }, included: () => !cloudPlanTier.starter(), opened: (threadId) => { if (CLOUD_OWNER_KEY) threadStarters.set(threadId, CLOUD_OWNER_KEY); }, hooksBaseUrl: () => webhookIngressStatus().baseUrl, minterMay: (botId, mintedBy) => { if (!CLOUD_TEAM) return true; if (mintedBy === MACHINE_MINTER) return true; if (mintedBy === undefined) return false; try { const one = (teamOwners.people?.everyone() ?? []).find((person) => personKey({ id: "", email: person.email }) === mintedBy); if (one) return one.leftAt === undefined && (one.role !== "member" || visibleTo({ kind: "member", email: one.email }).level(botId) === "edit"); const live = sessions.list().map((row) => sessions.record(row.id)).find((record) => record !== null && personKey(record) === mintedBy); if (!live) return false; return live.scopes.includes("admin") || levelOf({ kind: "session", session: live, via: "bearer", scopes: live.scopes }, botId) === "edit"; } catch { return false; } }, manageRefusal: (auth, botId) => auth.scopes.includes("admin") || (CLOUD_TEAM && levelOf(auth, botId) === "edit") ? null : refusalFor(store.bot(botId)?.name ?? "this bot", "edit").error, claimRequest: () => { cloudPower?.arrived("/hooks", {}); moveFreeze.assertTurns(); return workspaceMaintenance.request(); }, record: (auth, row) => appendAdminAction(DATA_DIR, { ...row, actor: decisionActorFor(auth) }) });
 const appTriggers = createAppTriggerHost({ store, webhooks, workflowName: (id) => workflows?.get(id)?.name, workflowCopy: (workflowId) => workflows?.copyFor(workflowId) ?? null, workflowGate: (auth, body, current) => startLinkRefusal(body, current, auth, workflows, visibleTo(viewerFor(auth)), botAccess), webhookBase: () => webhookIngressStatus().baseUrl, routines: () => routines!, botState: unattendedDispatchState, timeZone: routineTimeZone, emit: broadcast, connectionMode: () => composio.connectionMode(cfg),
   access: composio.brokerAccess, connectedApps: () => composio.connectedServices(cfg), shown: (auth, trigger) => startVisible(trigger, visibleTo(viewerFor(auth)), workflowBotsOf), attemptShown: (auth, attempt, trigger) => startAttemptVisible(attempt, trigger, visibleTo(viewerFor(auth)), runById),
   audit: (row) => appendDecision(DATA_DIR, { ...row, decision: "auto-approved", source: "routine" }) });
@@ -9965,7 +9965,7 @@ async function runClaimedGroupMemberTurn(
     teamAvailabilityPart(outsideRoom),
     { id: "recent", label: "Recent work", text: recentWorkPrompt(recentLines) },
     { id: "section-context", label: "Section context", text: sectionContextSystemPrompt(bot.section) },
-    { id: "team-memory", label: "Team memory", text: teamMemory.systemPrompt(bot.section) + (integrations.agents ? TEAM_MEMORY_PROMPT : "") },
+    { id: "team-memory", label: "Team memory", text: teamMemory.systemPrompt(bot.section, teamNoteShownInTurn(threadId)) + (integrations.agents ? TEAM_MEMORY_PROMPT : "") },
     { id: "memory-rules", label: "How memory works", text: memoryRulesPrompt(teamHost.layer(bot.id, threadId), roomMemoryOpts) }, { id: "memory", label: "Memory", text: roomMemory ? `\n${roomMemory.trim()}` : "" },
     { id: "skills", label: "Skills index", text: workspace ? skillsHost.skillsIndex(bot, threadId, instance, cwd ?? null) : "" },
     { id: "skill-instructions", label: "Skill instructions", text: renderSkillInstructions(selectedSkills, { includeRoot: Boolean(workspace) }) },
@@ -11308,6 +11308,10 @@ const turnVisibility = (threadId: string): VisibleSet | "open" | "closed" => {
   const viewer = turnViewer({ team: Boolean(CLOUD_TEAM), shared: sharedForWorkflows(), person });
   return viewer === "open" || viewer === "closed" ? viewer : visibleTo(viewer);
 };
+/** Whether what the members with a grant who read this turn's conversation may see all pass `test`. Where their grants cannot be read, it is false, so team material stays hidden. A team turn keeps what every one of them may see. */
+const turnReadersPass = (threadId: string, test: (visible: VisibleSet) => boolean): boolean => { const readers = departmentAccess.limitedReadersOf(threadId); return readers !== null && readers.every((email) => test(visibleTo({ kind: "member", email }))); };
+/** The team notes a turn may use: those whose conversation, or for a deleted one whose bot, every limited reader of the turn's conversation may see. */
+const teamNoteShownInTurn = (threadId: string) => (entry: { source: { botId: string; threadId: string } }): boolean => turnReadersPass(threadId, (visible) => visible.thread(entry.source.threadId) || (!threadOwner(entry.source.threadId) && visible.bot(entry.source.botId)));
 const startShownInTurn = (start: { botId: string; workflowId?: string; prompt: string }, threadId: string): boolean => {
   if (!start.workflowId) return true;
   const seen = turnVisibility(threadId);
@@ -13135,7 +13139,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
           const owner = CLOUD_TEAM && internalSender ? defaultBotPerson(internalSender) : "";
           return { key: CLOUD_HOME && (outsideDrivenThread(internalCapability.threadId) || outsideWorkStaysHere(internalCapability.threadId)) ? CLOUD_OUTSIDE_KEY : openerFrom(internalCapability.threadId), ...(owner ? { viewer: { kind: "member" as const, email: owner } } : {}) };
         },
-        readBody: readInternalBody, readable: (todo) => todoReads.turnMayRead(internalCapability.threadId, todo) && (CLOUD_TEAM === null || mayRead(todosRuntime.host.audienceOf(todo), teamHost.audienceOf(internalCapability.threadId)) && [todo.threadId, todo.source?.threadId].every((id) => id === undefined || teamHost.readableFrom(internalCapability.threadId)(id))), botName: todosRuntime.botName, postLine: (threadId, text, todoIds) => { store.appendMessage(threadId, { role: "bot", kind: "text", text, todoBatch: { todoIds } }); } })], { req, res, url, path, method, auth, json, readBody })) return;
+        readBody: readInternalBody, readable: (todo) => todoReads.turnMayRead(internalCapability.threadId, todo) && turnReadersPass(internalCapability.threadId, (visible) => todoVisible(todo, { bot: (id) => visible.bot(id), thread: (id) => visible.thread(id), audience: (audience) => visible.shows(audience) })) && (CLOUD_TEAM === null || mayRead(todosRuntime.host.audienceOf(todo), teamHost.audienceOf(internalCapability.threadId)) && [todo.threadId, todo.source?.threadId].every((id) => id === undefined || teamHost.readableFrom(internalCapability.threadId)(id))), botName: todosRuntime.botName, postLine: (threadId, text, todoIds) => { store.appendMessage(threadId, { role: "bot", kind: "text", text, todoBatch: { todoIds } }); } })], { req, res, url, path, method, auth, json, readBody })) return;
       if (await dispatchRoutes([createInternalThreadRoutes({
         store, coordinator, from: internalSender, fromThreadId: internalCapability.threadId,
         ownsThread: (botId, threadId) => Boolean(connectorThread(botId, threadId)),
@@ -13216,6 +13220,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         const unpostable: Array<{ name: string; reason: string }> = [];
         for (const group of store.groups) {
           if (group.dm || !group.memberIds.includes(from.id)) continue;
+          if (!turnReadersPass(fromThreadId, (visible) => visible.group(group.id))) continue;
           const eligibility = roomPostEligibility(from, group, fromThreadId);
           if (!eligibility.ok) {
             unpostable.push({ name: group.name, reason: eligibility.error });
@@ -13466,7 +13471,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         }
         const memberSearch = !CLOUD_HOME && memberTurns.driven(fromThreadId);
         const memoryHits = memberMemoryHits(memberSearch, scope === "conversations" || scope === "team" || !q || from.memoryEnabled === false ? [] : teamHost.memoryIds(from.id, fromThreadId).flatMap((id) => searchMemoryFiles(id, q, limit)).slice(0, limit));
-        if (scope === "memory" || scope === "team") return json(res, 200, { hits: [], memoryHits, teamHits: memberMemoryHits(memberSearch, scope === "team" ? teamMemory.search(from.section, q, limit, range) : []) });
+        if (scope === "memory" || scope === "team") return json(res, 200, { hits: [], memoryHits, teamHits: memberMemoryHits(memberSearch, scope === "team" ? teamMemory.search(from.section, q, limit, range, teamNoteShownInTurn(fromThreadId)) : []) });
         const { roomByThread, ownThreads } = recallThreads(from, internalCapability);
         const inRoom = Boolean(store.groupByThread(fromThreadId));
         const found = q ? recallMessages(q, ownThreads, limit, range) : recentMessages(ownThreads, range ?? {}, limit);
@@ -13485,7 +13490,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         if (inRoom) {
           discloseRecall(from, fromThreadId, hits.filter((hit) => hit.crossed).map((hit) => hit.threadId));
         }
-        return json(res, 200, { hits, memoryHits, teamHits: memberMemoryHits(memberSearch, scope === "conversations" ? [] : teamMemory.search(from.section, q, limit, range)) });
+        return json(res, 200, { hits, memoryHits, teamHits: memberMemoryHits(memberSearch, scope === "conversations" ? [] : teamMemory.search(from.section, q, limit, range, teamNoteShownInTurn(fromThreadId))) });
       }
       // Reading one message: an id from another bot's thread reads as missing, not forbidden, so the id space leaks nothing.
       if (method === "GET" && path === "/api/internal/session-read") {
@@ -13889,6 +13894,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         if (room.id === owner.group?.id) {
           return json(res, 409, { error: "you are already speaking in that room — say it in your reply instead" });
         }
+        if (!turnReadersPass(fromThreadId, (visible) => visible.group(room.id))) return json(res, 404, { error: "no such room — call list_rooms and copy the exact id from the result" });
         const eligibility = roomPostEligibility(from, room, fromThreadId);
         if (!eligibility.ok) return json(res, eligibility.status, { error: eligibility.error });
         const sameName = roomPostRefusal(body.mentionIds, message, room, (id) => store.bot(id)); if (sameName) return json(res, sameName.status, { error: sameName.error });

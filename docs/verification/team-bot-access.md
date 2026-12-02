@@ -35,6 +35,10 @@ pnpm exec vitest run server/cloud-team-bot-access.e2e.test.ts server/cloud-team-
   Can view choice caps a bot at view, and a message answers 403. The Owner and an Admin keep seeing everything, and a
   choice for either answers 400, as do `@domain` and a bot not shared with that person. The Admin's member-left removes
   the choice. A file that cannot be read leaves each User only their own Seira and refuses every change (409).
+  Its group "a limited member's turns, files and keys" plays scripted turns through the real agents tools: no turn on a
+  view bot or a hidden bot, the two hand-off walls, files, keys, notices and shared-chat lines. In a chat the User reads,
+  `list_rooms` names no room with a hidden bot, `post_to_room` to one is refused, and `todo_list` leaves out a hidden
+  bot's todo, while the Owner's own chat on the same bot lists both. A Bot API key stops once its maker leaves (401).
   `server/host/department-access-host.test.ts`, `server/bot-visibility-grants.test.ts` and
   `server/host/team-box-scope.test.ts` cover the level cap, the person's own Seira, and the team files folder a
   conversation a limited User reads goes without.

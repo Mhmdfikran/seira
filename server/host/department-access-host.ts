@@ -481,6 +481,19 @@ export function createDepartmentAccessHost(deps: DepartmentAccessHostDeps) {
     }
   }
 
+  /** The members with a grant who read this conversation, for filters that keep a turn's material inside what every one of them may see.
+   * `[]` off a team or where grants live elsewhere; `null` when the grants cannot be read, so the caller hides team material. */
+  function limitedReadersOf(threadId: string): string[] | null {
+    const team = deps.team;
+    if (!team || deps.elsewhere()) return [];
+    try {
+      if (deps.access.unreadable) return null;
+      return Object.keys(deps.access.all()).filter((entry) => !entry.startsWith("@") && team.memberSees(entry, threadId));
+    } catch {
+      return null;
+    }
+  }
+
   /** Why a member limited to some departments or bots may not make this request, else null. */
   function refuses(auth: RequestAuth, path: string): string | null {
     if (auth.kind !== "session" || !BLOCKED_PATHS.test(path)) return null;
@@ -517,7 +530,7 @@ export function createDepartmentAccessHost(deps: DepartmentAccessHostDeps) {
     return chatsWith(grant, bot) && viewerSees({ kind: "member", email }, bot.visibility) ? null : `${email} can't chat with ${bot.name} here.`;
   }
 
-  return { grantFor, limited, walled, wallBetween, view, change, changeMany, forget, limitedReader, refuses, sectionRefusal, relayRefusal, departmentsChanged, botDeleted, changed };
+  return { grantFor, limited, walled, wallBetween, view, change, changeMany, forget, limitedReader, limitedReadersOf, refuses, sectionRefusal, relayRefusal, departmentsChanged, botDeleted, changed };
 }
 
 export type DepartmentAccessHost = ReturnType<typeof createDepartmentAccessHost>;

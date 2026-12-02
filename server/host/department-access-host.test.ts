@@ -881,6 +881,16 @@ describe("a Team Cloud", () => {
       expect(Object.keys(away.access.all())).toEqual(["ada@acme.test"]);
     });
 
+    it("AC-40: does not call grantsChanged when the grants cannot be read, and does when they can", () => {
+      const bad = fixture({ team: team(), content: "{ not json" });
+      bad.host.changed();
+      expect(bad.host.forget("ada@acme.test")).toBe(false);
+      expect(bad.grantsChanged).not.toHaveBeenCalled();
+      const good = fixture({ team: team() });
+      good.host.changed();
+      expect(good.grantsChanged).toHaveBeenCalledTimes(1);
+    });
+
     it("keeps the grant and answers false when the write fails", () => {
       const { host, access } = fixture({ team: team() });
       host.change({ entry: "ada@acme.test", departments: ["Sales"] });
@@ -891,6 +901,27 @@ describe("a Team Cloud", () => {
       set.mockRestore();
       log.mockRestore();
       expect(Object.keys(access.all())).toEqual(["ada@acme.test"]);
+    });
+  });
+
+  describe("limitedReadersOf (AC-37)", () => {
+    it("is empty off a team or elsewhere, and null when the grants cannot be read or the check throws", () => {
+      expect(fixture().host.limitedReadersOf("t-s")).toEqual([]);
+      expect(fixture({ team: team(() => true), elsewhere: true }).host.limitedReadersOf("t-s")).toEqual([]);
+      expect(fixture({ team: team(() => true), content: "{ not json" }).host.limitedReadersOf("t-s")).toBeNull();
+      const { host } = fixture({ team: team(() => { throw new Error("boom"); }) });
+      host.change({ entry: "ada@acme.test", departments: ["Sales"] });
+      expect(host.limitedReadersOf("t-s")).toBeNull();
+    });
+
+    it("lists only the grant entries that read the conversation, never a domain entry", () => {
+      const sees = (email: string, threadId: string) => threadId === "t-s" && email !== "bob@acme.test";
+      const { host, access } = fixture({ team: team(sees) });
+      host.change({ entry: "ada@acme.test", departments: ["Sales"] });
+      host.change({ entry: "bob@acme.test", departments: ["Sales"] });
+      access.set("@acme.test", { departments: [{ id: "team:sales", level: "chat" }], bots: [] });
+      expect(host.limitedReadersOf("t-s")).toEqual(["ada@acme.test"]);
+      expect(host.limitedReadersOf("t-f")).toEqual([]);
     });
   });
 
