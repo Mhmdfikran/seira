@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { createAccessTurns, narrower, reachTokens, type Reach, type RunningTurn } from "./access-turns.ts";
+import { createAccessTurns, narrower, reachTokens, readersFrom, readersReach, type Reach, type RunningTurn } from "./access-turns.ts";
 
 let dir = "";
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "seira-access-turns-")); });
@@ -15,6 +15,25 @@ describe("what the readers of a conversation may see", () => {
   it("gives each bot the lowest level among the readers, and a room only when every reader sees it", () => {
     const ada = reader({ scout: "edit", ledger: "chat" }, ["r1", "r2"]), ben = reader({ scout: "chat", ledger: "view" }, ["r1"]);
     expect(reachTokens([ada, ben], ["scout", "ledger", "hidden"], ["r1", "r2"])).toEqual(["b:ledger:view", "b:scout:chat", "b:scout:view", "g:r1"]);
+  });
+});
+
+describe("the readers of a conversation", () => {
+  const sees = (email: string) => ({ ...reader(email === "ada" ? { scout: "chat" } : { scout: "edit", ledger: "view" }, email === "ada" ? ["r1"] : ["r1", "r2"]), thread: (id: string) => (email === "ada" ? ["sales"] : ["sales", "money"]).includes(id) });
+
+  it("gives what every reader may see, wide with no reader, and nothing when grants cannot be read", () => {
+    expect(readersReach(["ada", "ben"], sees, ["scout", "ledger"], ["r1", "r2"])).toEqual(["b:scout:chat", "b:scout:view", "g:r1"]);
+    expect(readersReach([], sees, ["scout"], ["r1"])).toBe("wide");
+    expect(readersReach(null, sees, ["scout"], ["r1"])).toBeNull();
+  });
+
+  it("lets a turn read another conversation only when every reader may read it", () => {
+    expect(readersFrom("here", ["ada", "ben"], sees)("sales")).toBe(true);
+    expect(readersFrom("here", ["ada", "ben"], sees)("money"), "ben may read it, ada may not").toBe(false);
+    expect(readersFrom("here", ["ada"], sees)("here"), "the conversation itself").toBe(true);
+    expect(readersFrom("here", [], sees)("money")).toBe(true);
+    expect(readersFrom("here", null, sees)("sales"), "grants that cannot be read").toBe(false);
+    expect(readersFrom("here", null, sees)("here")).toBe(true);
   });
 });
 

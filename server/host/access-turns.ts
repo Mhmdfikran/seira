@@ -27,6 +27,22 @@ export function reachTokens(readers: ReadonlyArray<{ level(botId: string): strin
   return tokens.sort();
 }
 
+/** What the members with a grant who read a conversation may see. `readers` is null when their grants cannot be read. */
+export function readersReach(readers: readonly string[] | null, sees: (email: string) => { level(botId: string): string; group(groupId: string): boolean }, botIds: readonly string[], groupIds: readonly string[]): Reach {
+  if (readers === null) return null;
+  return readers.length ? reachTokens(readers.map(sees), botIds, groupIds) : "wide";
+}
+
+/** What a turn in `threadId` may read of another conversation: only what each member with a grant who reads `threadId` may
+ * read too. Grants that cannot be read leave the conversation itself. Recall, Recent work and every other path that uses
+ * the team host's readableFrom go through this. */
+export function readersFrom(threadId: string, readers: readonly string[] | null, sees: (email: string) => { thread(threadId: string): boolean }): (other: string) => boolean {
+  if (readers === null) return (other) => other === threadId;
+  if (!readers.length) return () => true;
+  const sets = readers.map(sees);
+  return (other) => other === threadId || sets.every((visible) => visible.thread(other));
+}
+
 /** Whether `after` allows less than `before`: grants that became unreadable, a first member with a grant, or a bot level or a
  * room that is gone. */
 export function narrower(before: Reach, after: Reach): boolean {
