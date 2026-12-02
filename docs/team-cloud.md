@@ -903,9 +903,18 @@ admins only. A member with no entry sees the whole team, as before.
 - **Bot to bot.** As on a self-hosted server, a bot in a chosen department reaches only bots of its own department,
   and a bot chosen for a member reaches only bots that member sees too (`wallBetween`). A bot a limited member can chat
   with never hands work to a bot their choices give at Can view, so they cannot drive that bot through another one. A
-  limited member's own Seira hands work only to bots their choices give at Can chat.
+  limited member's own Seira hands work only to bots their choices give at Can chat. A bot they cannot see can still
+  hand work to a bot they can chat with, and what it sends shows in that bot's conversation: the wall stops a member
+  from driving a bot, not a bot from writing to one they see.
+- **What a turn can reach.** A conversation that any limited member can read starts its turns with only what each of
+  its limited readers may see (`limitedReadersOf`, `turnReadersPass`). Each bot gets its own engine home there, so one
+  bot's engine files never reach another bot's turns (`botHome`; rooms keep one home for every bot in them). The bot
+  names no other bot, room or team todo hidden from one of those readers, `post_to_room` answers a hidden room as one
+  that does not exist, and team memory and `session_search` leave out notes that came from a conversation or bot hidden
+  from one of them. Sign-ins and app connections follow the bot as an admin set them up; a choice does not split them.
 - **Later changes.** A Bot API key that a limited member made works only while they can edit that bot, so a narrower
-  choice stops it at once. A "shared with you" notice, a line about a shared conversation and an answer to a bot's
+  choice stops it at once. The server checks the maker of every key at each call: a key whose maker it cannot name, or
+  who left the team, answers as a wrong key. If the choices cannot be read, keys are kept as they are. A "shared with you" notice, a line about a shared conversation and an answer to a bot's
   question reach a limited member only for bots they still see. A file opens for them only when every conversation that
   uses it shows for them. Routines they wrote keep running, as when someone leaves.
 - **Relayed messages.** A message another app relays for a limited member needs Can chat on that bot in their choices
