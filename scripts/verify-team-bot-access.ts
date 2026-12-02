@@ -79,6 +79,8 @@ async function openChrome(profile: string) {
     refusals: () => refused.splice(0),
     async open(url: string, size: { width: number; height: number } = { width: WIDTH, height: HEIGHT }) {
       await send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 2, mobile: false });
+      await send("Page.bringToFront");
+      await send("Emulation.setFocusEmulationEnabled", { enabled: true });
       await send("Page.navigate", { url });
       await until("Boolean(document.querySelector('[data-sidebar-bot-row]'))", "the sidebar", 60_000);
     },
