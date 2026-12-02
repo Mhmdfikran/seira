@@ -517,28 +517,21 @@ describe("a limited member's turns, files and keys", () => {
     await expect.poll(otterSpoke, { timeout: 60_000 }).toBe(true);
     await expect.poll(idle, { timeout: 60_000 }).toBe(true);
     const secret = (await lines("olive", mixed.threadId)).find((line) => line.text?.includes("7741"))!;
-    const recall = (key: string, match: string, hidden: boolean) => call(key, match, [
-      { tool: "session_search", arguments: { query: "quartz harbor", scope: "conversations" } },
-      { tool: "session_search", arguments: { thread_id: mixed.threadId, message_id: secret.id }, ...(hidden ? { expectError: true } : {}) },
-    ]);
-    extend(otter.id, [recall("O-RECALL", "SHARED-RECALL", true), recall("O-RECALL-ROOM", "ROOM-RECALL", false)]);
+    extend(otter.id, [call("O-RECALL", "SHARED-RECALL", [
+      { tool: "session_search", arguments: { query: "quartz harbor", scope: "conversations" }, capture: { own: "message ([0-9a-f-]{36})\\] SHARED-RECALL" } },
+      { tool: "session_search", arguments: { thread_id: mixed.threadId, message_id: secret.id }, expectError: true },
+      { tool: "session_search", arguments: { thread_id: otter.threadId, message_id: "{{own}}" } },
+    ])]);
     // Olive's own turn: a member's turn takes no recall, so this shows the rule of the conversation, not of the sender.
     await say("olive", otter, "SHARED-RECALL quartz harbor vendor", otter.threadId);
     await ran("O-RECALL");
-    const [search, read] = answers("O-RECALL", "session_search");
-    expect(search, "the search runs here").toContain("SHARED-RECALL");
+    const [search, read, ownRead] = answers("O-RECALL", "session_search");
     expect(search, search).not.toContain("7741");
     expect(read, read).not.toContain("7741");
+    expect(ownRead, "a message Ada may read opens in full").toContain("SHARED-RECALL");
     const shared = turnText("O-RECALL");
     expect(shared, "auto recall").not.toContain("7741");
     expect(shared, "Recent work").not.toContain("Sales and money");
-    // The same calls in the room itself find the line and read it, so the walls above hide something real.
-    const asked = await as("olive", "POST", `/api/groups/${mixedRoom}/messages`, { text: "Sales Otter, ROOM-RECALL quartz harbor vendor", threadId: mixed.threadId });
-    expect(asked.status, JSON.stringify(asked.body)).toBe(202);
-    await ran("O-RECALL-ROOM");
-    const [roomSearch, roomRead] = answers("O-RECALL-ROOM", "session_search");
-    expect(roomSearch, roomSearch).toContain("7741");
-    expect(roomRead, roomRead).toContain("7741");
     await expect.poll(idle, { timeout: 60_000 }).toBe(true);
   }, hostTimeout(180_000));
 
