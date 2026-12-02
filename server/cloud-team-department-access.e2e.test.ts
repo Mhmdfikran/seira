@@ -12,8 +12,9 @@ const OLIVE = { email: "olive@example.com", role: "owner" as const };
 const ALEX = { email: "alex@example.com", role: "admin" as const };
 const ADA = { email: "ada@example.com", role: "member" as const };
 const BOB = { email: "bob@example.com", role: "member" as const };
+const CY = { email: "cy@example.com", role: "member" as const };
 
-type Bot = { id: string; name: string; threadId: string; yourAccess?: string; defaultBot?: { person?: string }; access?: { everyone: string; people: Record<string, string> } };
+type Bot = { id: string; name: string; threadId: string; yourAccess?: string; defaultBot?: { person?: string }; chiefOfStaff?: boolean; access?: { everyone: string; people: Record<string, string> } };
 type Grant = { departments: Array<{ name: string; level: "view" | "chat" }>; bots: Array<{ id: string; level: "view" | "chat" }> };
 
 let fx: CloudSendFixture, team: CloudTeamFixture;
@@ -23,8 +24,8 @@ let salesRoom = "", mixedRoom = "", zebraRoutine = "";
 
 const as = (who: string, method: string, path: string, body?: unknown) => team.as(token[who]!, method, path, body);
 const bots = async (who: string) => (await as(who, "GET", "/api/bots?messages=0")).body.bots as Bot[];
-const names = async (who: string) => (await bots(who)).filter((bot) => !bot.defaultBot).map((bot) => bot.name).sort();
-const rooms = async (who: string) => ((await as(who, "GET", "/api/groups")).body.groups as Array<{ id: string }>).map((group) => group.id);
+const names = async (who: string) => (await bots(who)).filter((bot) => !bot.defaultBot && !bot.chiefOfStaff).map((bot) => bot.name).sort();
+const rooms = async (who: string) => ((await as(who, "GET", "/api/bots?messages=0")).body.groups as Array<{ id: string }>).map((group) => group.id);
 const put = (entry: string, access: Grant | null) => as("olive", "PUT", "/api/department-access", { entry, access });
 const grantAda = async (access: Grant | null = { departments: [{ name: "Sales", level: "chat" }], bots: [{ id: crane.id, level: "chat" }] }) => {
   const saved = await put(ADA.email, access);
@@ -57,7 +58,7 @@ async function listen(who: string) {
 beforeAll(async () => {
   fx = await launchCloudSendFixture({ onePasswordToken: `ops_fake-team-${randomBytes(8).toString("hex")}`, team: { id: "team-grants-1", name: "Acme" } });
   team = fx.team!;
-  for (const [who, member] of Object.entries({ olive: OLIVE, alex: ALEX, ada: ADA, bob: BOB })) {
+  for (const [who, member] of Object.entries({ olive: OLIVE, alex: ALEX, ada: ADA, bob: BOB, cy: CY })) {
     const paired = await team.pair(member);
     expect(paired.token, JSON.stringify(paired.body)).toBeTruthy();
     token[who] = paired.token!;
@@ -119,9 +120,10 @@ describe("department grants on a Team Cloud", () => {
 
   it("AC-03: answers 404 for a shared bot outside the grant, its conversations and its routines", async () => {
     await grantAda();
-    for (const path of [`/api/threads/${zebra.threadId}/messages`, `/api/bots/${zebra.id}/tasks`, `/api/bots/${vault.id}/tasks`, `/api/threads/${vault.threadId}/messages`]) {
+    for (const path of [`/api/threads/${zebra.threadId}/messages`, `/api/threads/${vault.threadId}/messages`]) {
       expect((await as("ada", "GET", path)).status, path).toBe(404);
     }
+    expect((await as("ada", "POST", `/api/bots/${zebra.id}/tasks`, { title: "Mine" })).status).toBe(404);
     expect((await as("ada", "POST", `/api/bots/${zebra.id}/messages`, { text: "Hello", threadId: zebra.threadId })).status).toBe(404);
     const listed = (await as("ada", "GET", "/api/routines")).body.routines as Array<{ id: string }>;
     expect(listed.map((routine) => routine.id)).not.toContain(zebraRoutine);
@@ -151,7 +153,7 @@ describe("department grants on a Team Cloud", () => {
     const listed = await rooms("ada");
     expect(listed).toContain(salesRoom);
     expect(listed).not.toContain(mixedRoom);
-    expect((await as("ada", "GET", `/api/groups/${mixedRoom}`)).status).toBe(404);
+    expect((await as("ada", "POST", `/api/groups/${mixedRoom}/messages`, { text: "Hello" })).status).toBe(404);
     expect(await rooms("bob")).toEqual(expect.arrayContaining([salesRoom, mixedRoom]));
   });
 
@@ -206,10 +208,11 @@ describe("department grants on a Team Cloud", () => {
   });
 
   it("AC-09: removes the grant when the Admin reports that the member left", async () => {
-    await grantAda();
-    const left = await team.signed("POST", "/api/cloud/team/member-left", { email: ADA.email });
+    expect((await put(CY.email, { departments: [{ name: "Sales", level: "chat" }], bots: [] })).status).toBe(200);
+    expect((await as("olive", "GET", "/api/department-access")).body.people).toHaveProperty(CY.email);
+    const left = await team.signed("POST", "/api/cloud/team/member-left", { email: CY.email });
     expect(left.status, JSON.stringify(left.body)).toBe(200);
-    expect((await as("olive", "GET", "/api/department-access")).body.people).not.toHaveProperty(ADA.email);
+    expect((await as("olive", "GET", "/api/department-access")).body.people).not.toHaveProperty(CY.email);
   });
 
   it("AC-10: shows each member only their own Seira and refuses a change while the grant file cannot be read", async () => {
