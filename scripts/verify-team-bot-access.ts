@@ -153,9 +153,9 @@ try {
     await page.until(`(() => { const trigger = document.querySelector("[data-sidebar-account]") ?? [...document.querySelectorAll('button')].find((entry) => entry.textContent.includes("ada@acme.test") || /^(Ada|ada@acme)/.test(entry.getAttribute("aria-label") ?? ""));
       (trigger ?? document.querySelector('.lucide-chevron-left')?.closest('button'))?.click(); return Boolean(trigger); })()`, "the account menu");
     await page.until(`(() => { const item = [...document.querySelectorAll('[role=menuitem]')].find((entry) => entry.textContent.trim() === "Settings"); item?.click(); return Boolean(item); })()`, "Settings in the menu");
-    await page.until(`(() => { const entry = document.querySelector("[data-settings-page='botAccess'], [data-settings-section='botAccess']"); entry?.click(); if (entry) return true;
+    await page.until(`(() => { const entry = document.querySelector("[data-settings-page='people']"); entry?.click(); if (entry) return true;
       const picker = document.querySelector('select[aria-label="Settings"]'); if (!picker) return false;
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(picker, "botAccess"); picker.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`, "Bot access in the rail");
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(picker, "people"); picker.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`, "People in the rail");
     await page.until("Boolean(document.querySelector('[data-access-overview]'))", "Bot access");
   };
   const byPerson = async () => {
