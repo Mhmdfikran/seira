@@ -93,3 +93,44 @@ describe("a member with a bot grant", () => {
     expect(memberBot({ id: "sales", threadId: "t-sales", section: "Sales" }, visible)).not.toHaveProperty("yourAccess");
   });
 });
+
+describe("a member with a grant on a Team Cloud", () => {
+  const editor = { visibility: { people: ["ada@acme.test"] }, access: { everyone: "none", people: { "ada@acme.test": "edit" } } };
+  const seira = { id: "ada-seira", threadId: "t-ada", defaultBot: { person: "Ada@acme.test" }, ...editor };
+  const theirs = { id: "bob-seira", threadId: "t-bob", defaultBot: { person: "bob@acme.test" } };
+  const teamBots = [...bots, seira, theirs];
+  const teamGroups = [...groups, { id: "room-own", threadId: "t-room-own", memberIds: ["fin", "ada-seira"], section: "Finance" }];
+  const audiences = { of: () => undefined, person: "p_ada" };
+  const on = (viewer: Viewer, grant: ResolvedGrant | null, shared: Record<string, object> = {}) =>
+    new VisibleSet(teamBots.map((bot) => (bot.id in shared ? { ...bot, ...shared[bot.id] } : bot)), teamGroups, viewer, undefined, audiences, grant);
+
+  it("keeps their own Seira at its own level and hides another member's (AC-08)", () => {
+    const visible = on(ADA, grantOf({ Finance: "view" }));
+    expect(teamBots.filter((bot) => visible.bot(bot.id)).map((bot) => bot.id)).toEqual(["fin", "fin-2", "ada-seira"]);
+    expect(visible.level("ada-seira")).toBe("edit");
+    expect(visible.bot("bob-seira")).toBe(false);
+  });
+
+  it("shows an admin the same bots and rooms with or without a grant (AC-04)", () => {
+    const admin: Viewer = { kind: "all", email: "adm@acme.test" };
+    const all = (visible: VisibleSet) => [teamBots.filter((bot) => visible.bot(bot.id)).map((bot) => bot.id), teamGroups.filter((group) => visible.group(group.id)).map((group) => group.id)];
+    expect(all(on(admin, grantOf({ Finance: "view" })))).toEqual(all(on(admin, null)));
+  });
+
+  it("caps a bot at view when the grant says view and the sharing gives more (AC-06)", () => {
+    const visible = on(ADA, grantOf({ Finance: "view" }, { "fin-2": "chat" }), { fin: editor });
+    expect(visible.level("fin")).toBe("view");
+    expect(visible.level("fin-2")).toBe("chat");
+  });
+
+  it("keeps the level of the sharing when the grant says chat (AC-07)", () => {
+    const edit = on(ADA, grantOf({ Finance: "chat" }), { fin: editor });
+    expect(edit.level("fin")).toBe("edit");
+    expect(edit.level("fin-2")).toBe("chat");
+  });
+
+  it("counts their own Seira as named when a room checks the grant", () => {
+    expect(on(ADA, grantOf({}, { fin: "chat" })).group("room-own")).toBe(true);
+    expect(on(ADA, grantOf({}, { "fin-2": "chat" })).group("room-own")).toBe(false);
+  });
+});

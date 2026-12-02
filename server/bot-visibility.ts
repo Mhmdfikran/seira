@@ -281,7 +281,9 @@ export class VisibleSet {
     const bot = this.audiences ? this.bots.get(id) : undefined;
     if (!bot) return this.grant ? this.grantLevel(id) : "chat";
     const shared = memberLevel(bot, this.viewer.email);
-    if (this.audiences?.chatAtMost !== true) return shared;
+    if (this.audiences?.chatAtMost !== true) {
+      return this.grant && !this.ownSeira(bot) && this.grantLevel(id) === "view" && atLeast(shared, "view") ? "view" : shared;
+    }
     const capped = this.grant && atLeast(shared, this.grantLevel(id)) ? this.grantLevel(id) : shared;
     return capped === "edit" ? "chat" : capped;
   }
@@ -299,7 +301,7 @@ export class VisibleSet {
     if (seen === undefined) {
       const bot = this.bots.get(id);
       seen = bot && this.someoneElsesOwn(bot) ? false : this.viewer.kind === "all" || Boolean(bot && viewerSees(this.viewer, bot.visibility));
-      if (seen && this.grant && !this.grant.departments.has(departmentName(bot?.section)) && !this.grant.bots.has(id)) seen = false;
+      if (seen && this.grant && !(bot && this.ownSeira(bot)) && !this.grant.departments.has(departmentName(bot?.section)) && !this.grant.bots.has(id)) seen = false;
       this.botMemo.set(id, seen);
     }
     return seen;
@@ -310,6 +312,13 @@ export class VisibleSet {
   private someoneElsesOwn(bot: VisibilityBot): boolean {
     const person = this.audiences ? defaultBotPerson(bot) : "";
     return Boolean(person) && this.viewer.email !== undefined && person !== this.viewer.email.trim().toLowerCase();
+  }
+
+  /** On a Team Cloud, a person's own Seira is theirs whatever their grant names. */
+  private ownSeira(bot: VisibilityBot): boolean {
+    if (this.audiences === null || this.viewer.email === undefined) return false;
+    const person = defaultBotPerson(bot);
+    return person !== "" && person === this.viewer.email.trim().toLowerCase();
   }
 
   /** ThreadAudiences.noRooms: no room, webhook, app trigger or room-to-room work is this person's to see. */
@@ -328,7 +337,7 @@ export class VisibleSet {
     const group = this.groups.get(id);
     if (!group) return false;
     const members = group.memberIds.filter((member) => this.bots.has(member));
-    const inDepartment = this.grant === null || group.dm === true || this.grant.departments.has(departmentName(group.section)) || members.every((member) => this.grant!.bots.has(member));
+    const inDepartment = this.grant === null || group.dm === true || this.grant.departments.has(departmentName(group.section)) || members.every((member) => this.grant!.bots.has(member) || this.ownSeira(this.bots.get(member)!));
     return members.length > 0 && members.every((member) => this.bot(member)) && inDepartment && viewerSees(this.viewer, group.audienceFloor);
   }
 

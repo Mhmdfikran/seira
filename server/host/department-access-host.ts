@@ -16,8 +16,13 @@ export interface DepartmentAccessHostDeps {
   /** A department's stable id; throws when the department file cannot be read. */
   keyOf(name: string): string;
   ensureKey(name: string): string;
-  /** A Team Cloud or a hosted workspace: people are managed elsewhere and no grant applies. */
+  /** A hosted workspace: people are managed elsewhere and no grant applies. */
   elsewhere(): boolean;
+  /** Present on a Team Cloud only: the team list's role for an address, and whether that member reads a conversation. */
+  team?: {
+    role(email: string): "owner" | "admin" | "member" | null;
+    memberSees(email: string, threadId: string): boolean;
+  };
   visible(auth: RequestAuth): VisibleSet;
   forgetVisibility(): void;
   closeStreams(matches: (email: string) => boolean): void;
@@ -43,6 +48,8 @@ const WHOLE_TEAM = "whole team";
 const sectionKey = (section?: string): string => section?.trim() || "";
 type Refusal = Extract<DepartmentAccessResult, { ok: false }>;
 const refuse = (error: string): Refusal => ({ ok: false, status: 400, error });
+const TEAM_ONE_PERSON = "On a team, choose one person by their address.";
+const TEAM_ADMIN = "An admin sees the whole team.";
 const CANNOT_CHANGE: Refusal = { ok: false, status: 409, error: "Department access cannot be changed right now." };
 const isLevel = (value: unknown): value is GrantLevel => value === "view" || value === "chat";
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -231,6 +238,7 @@ export function createDepartmentAccessHost(deps: DepartmentAccessHostDeps) {
   /** Checks one entry's change and works out what it writes. Writes nothing. `live` holds the bots as the entries before
    * this one in the same request leave them, so two entries that join one bot add up. */
   function plan(entry: string, access: AccessGrant | null, admitBots: boolean, live: LiveBots): Planned | Refusal {
+    if (deps.team && entry.startsWith("@")) return refuse(TEAM_ONE_PERSON);
     const audience: Planned["audience"] = [];
     try {
       const previous = deps.access.all()[entry];
@@ -238,6 +246,10 @@ export function createDepartmentAccessHost(deps: DepartmentAccessHostDeps) {
       const kept = new Set(access ? access.bots.map((one) => one.id) : []);
       const admitted = new Set((previous?.admitted ?? []).filter((id) => kept.has(id)));
       if (access) {
+        if (deps.team) {
+          const role = deps.team.role(entry);
+          if (role === "owner" || role === "admin") return refuse(TEAM_ADMIN);
+        }
         const names = new Set(access.departments.map((one) => one.name));
         if (names.size === 0 && kept.size === 0) return refuse(CHOOSE);
         if (names.size > MAX_GRANTED_DEPARTMENTS) return refuse("Choose fewer departments.");
@@ -251,6 +263,9 @@ export function createDepartmentAccessHost(deps: DepartmentAccessHostDeps) {
           const next = admission(entry, bot);
           if (next === "full") return refuse("That bot is shared with too many people already.");
           if (next) joins.push({ id, visibility: next, before: bot.visibility });
+        }
+        if (joins.length && deps.team) {
+          return refuse(`Share ${joins.map((one) => live.get(one.id)?.name ?? one.id).join(", ")} with this person first.`);
         }
         if (joins.length) {
           const list = joins.map((one) => live.get(one.id)?.name ?? one.id).join(", ");
@@ -410,6 +425,34 @@ export function createDepartmentAccessHost(deps: DepartmentAccessHostDeps) {
     return save(planned, live, original, () => { if (planned.length) deps.access.setMany(planned.map((one): [string, StoredGrant | null] => [one.entry, one.stored])); }, commit);
   }
 
+  /** A person left the team: their grant goes, and their open streams close. Returns whether a grant was removed. */
+  function forget(email: string): boolean {
+    if (deps.elsewhere() || deps.access.unreadable) return false;
+    const entry = email.trim().toLowerCase();
+    try {
+      if (!deps.access.all()[entry]) return false;
+      deps.access.set(entry, null);
+    } catch {
+      console.error("[department-access] Could not remove the access grant of a member who left.");
+      return false;
+    }
+    changed();
+    deps.closeStreams((address) => address === entry);
+    return true;
+  }
+
+  /** Whether a member with a grant may read this conversation, on a Team Cloud. A grant file that cannot be read counts as yes. */
+  function limitedReader(threadId: string): boolean {
+    const team = deps.team;
+    if (!team || deps.elsewhere()) return false;
+    try {
+      if (deps.access.unreadable) return true;
+      return Object.keys(deps.access.all()).some((entry) => !entry.startsWith("@") && team.memberSees(entry, threadId));
+    } catch {
+      return true;
+    }
+  }
+
   /** Why a member limited to some departments or bots may not make this request, else null. */
   function refuses(auth: RequestAuth, path: string): string | null {
     if (auth.kind !== "session" || !BLOCKED_PATHS.test(path)) return null;
@@ -446,7 +489,7 @@ export function createDepartmentAccessHost(deps: DepartmentAccessHostDeps) {
     return chatsWith(grant, bot) && viewerSees({ kind: "member", email }, bot.visibility) ? null : `${email} can't chat with ${bot.name} here.`;
   }
 
-  return { grantFor, limited, walled, wallBetween, view, change, changeMany, refuses, sectionRefusal, relayRefusal, departmentsChanged, botDeleted, changed };
+  return { grantFor, limited, walled, wallBetween, view, change, changeMany, forget, limitedReader, refuses, sectionRefusal, relayRefusal, departmentsChanged, botDeleted, changed };
 }
 
 export type DepartmentAccessHost = ReturnType<typeof createDepartmentAccessHost>;
