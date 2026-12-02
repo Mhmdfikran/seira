@@ -151,6 +151,11 @@ export class BotApiManager {
     return gone;
   }
 
+  /** Who made the keys that still work, on a Team Cloud: each person key once. */
+  makers(): string[] {
+    return [...new Set(this.bots.flatMap((record) => (record.mintedBy ? [record.mintedBy] : [])))];
+  }
+
   /** Turns off every bot's API whose key record the test picks. Returns the bot ids. */
   revokeWhere(drop: (record: { botId: string; mintedBy?: string }) => boolean): string[] {
     const gone = this.bots.filter((record) => drop(record)).map((record) => record.botId);
