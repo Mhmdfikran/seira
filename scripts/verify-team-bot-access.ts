@@ -319,6 +319,47 @@ try {
       if (shared.length !== 2 || !shared.every((bot) => bot.access?.everyone === "chat" && bot.access.people[PEOPLE.eve.email] === "chat")) throw new Error(`department access not applied: ${JSON.stringify(shared)}`);
     } },
   ];
+  let limits = false;
+  /** Bob limited to Finance and Payroll at Can view, and an address that has not joined limited to Finance. */
+  const limit = async () => {
+    if (limits) return;
+    limits = true;
+    await as("ada", "PATCH", `/api/bots/${payroll.id}`, { section: "Finance" });
+    await as("ada", "PUT", "/api/department-access", { entry: PEOPLE.bob.email, access: { departments: [{ name: "Finance", level: "view" }], bots: [{ id: payroll.id, level: "view" }] } });
+    await as("ada", "PUT", "/api/department-access", { entry: "new@acme.test", access: { departments: [{ name: "Finance", level: "view" }], bots: [] } });
+  };
+  const bobsAccess = (query: string, size?: { width: number; height: number }) => async () => {
+    await limit();
+    await page.open(`${ui!.previewUrl}?${query}`, size);
+    await bobsBots();
+    await page.until("Boolean(document.querySelector('[data-access-grant-section] [data-access-grant=limited]'))", "Bob's access section");
+  };
+  const bobsDialog = async () => {
+    await bobsAccess("mode=simple")();
+    await page.click("[data-access-change]", "Change access");
+    await page.until("Boolean(document.querySelector('[data-invite-dialog]'))", "the Change access dialog");
+    await delay(400);
+  };
+  SHOTS.push(...before ? [] : [
+    { name: "member-access-list", who: "ada" as Who, query: "mode=simple", act: async () => {
+      await limit();
+      await page.open(`${ui!.previewUrl}?mode=simple`);
+      await byPerson();
+      await page.until("Boolean(document.querySelector('[data-access-limited]') && document.querySelector('[data-access-address]'))", "the chip and the not-joined list");
+    } },
+    { name: "member-access-person", who: "ada" as Who, query: "mode=simple", act: bobsAccess("mode=simple") },
+    { name: "member-access-person-dark", who: "ada" as Who, query: "mode=advanced&skin=midnight", act: bobsAccess("mode=advanced&skin=midnight") },
+    { name: "member-access-person-390", who: "ada" as Who, query: "mode=simple", size: PHONE, act: bobsAccess("mode=simple", PHONE) },
+    { name: "member-access-dialog", who: "ada" as Who, query: "mode=simple", act: bobsDialog },
+    { name: "member-access-before-join", who: "ada" as Who, query: "mode=simple", act: async () => {
+      await limit();
+      await page.open(`${ui!.previewUrl}?mode=simple`);
+      await byPerson();
+      await page.click("[data-access-add-address]", "Set access before they join");
+      await page.until("Boolean(document.querySelector('[data-invite-dialog] [data-invite-address]'))", "the address field");
+      await delay(400);
+    } },
+  ]);
   let crowded = false;
   /** Ten people on Payroll and fifty bots, once. */
   async function crowd() {
