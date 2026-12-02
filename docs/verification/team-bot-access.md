@@ -121,8 +121,8 @@ checkout of the code before levels.
 
 ## Member access (Team Cloud)
 
-An admin limits a member to departments and bots from Settings → People → Bot access → By person. The script gives Bob
-Finance and Payroll at Can view, and `new@acme.test` Finance before joining. The Before pictures are the same pages
+An admin limits a member to departments and bots from Settings → People → Bot access, under By person. The script gives
+Bob Finance and Payroll at Can view, and `new@acme.test` Finance before joining. The Before pictures are the same pages
 without the access controls.
 
 | | Before | After |

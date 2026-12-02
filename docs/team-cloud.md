@@ -885,11 +885,11 @@ An admin can limit a User to chosen departments and bots, as on a self-hosted se
 (`server/host/department-access-host.ts`). `GET` and `PUT /api/department-access` read and change them, for the team's
 admins only. A member with no entry sees the whole team, as before.
 
-An admin changes it in Settings → Bot access → By person. Opening a member shows "Whole team" or each chosen department
-and bot with its level, and **Change access** edits it. The editor offers every department and only the bots shared with
-that member. **Set access before they join** takes an email address for someone who has not joined, and the same list
-shows each address that has a choice and is not in the team, so an admin can change or clear it. A member with a choice
-carries a "Limited access" mark in the list.
+An admin changes it in Settings → People → Bot access, under By person. Opening a member shows "Whole team" or each
+chosen department and bot with its level, and **Change access** edits it. The editor offers every department and only
+the bots shared with that member. **Set access before they join** takes an email address for someone who has not joined,
+and the same list shows each address that has a choice and is not in the team, so an admin can change or clear it. A
+member with a choice carries a "Limited access" mark in the list.
 
 - **What it limits.** A limited member sees a bot only when it is shared with them and its department, or the bot
   itself, is chosen. Each choice has a level. Can view caps the bot at view, whatever its sharing gives. Can chat keeps
