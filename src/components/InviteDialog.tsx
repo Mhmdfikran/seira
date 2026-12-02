@@ -155,6 +155,7 @@ function InviteBody({ onClose, onDone, preset, edit, team }: Omit<InviteDialogPr
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const planChanged = useRef(false);
   const editing = edit !== undefined;
+  const [address, setAddress] = useState("");
   const editEntry = edit ? (team?.askAddress ? address.trim().toLowerCase() : edit.entry) : "";
   const [lists, setLists] = useState<SignInLists | null>(null);
   const [plan, setPlan] = useState<PeoplePlanStatus | null>(null);
@@ -163,7 +164,6 @@ function InviteBody({ onClose, onDone, preset, edit, team }: Omit<InviteDialogPr
   const [loaded, setLoaded] = useState(false);
   const [raw, setRaw] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
-  const [address, setAddress] = useState("");
   const [role, setRole] = useState<"member" | "admin">("member");
   const [accessOpen, setAccessOpen] = useState(Boolean(preset?.departments?.length || preset?.bots?.length));
   const [seatPick, setSeatPick] = useState<"free" | "premium" | null>(null);

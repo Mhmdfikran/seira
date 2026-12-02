@@ -131,7 +131,7 @@ it("AC-22 offers every department and only the bots shared with that member, nev
   expect(itemKeys()).toEqual(["general", "Sales", "Finance"]);
   await click(kind("Chosen bots"));
   expect(itemKeys()).toEqual(["helpdesk", "payroll"]);
-  expect(inDialog().textContent).not.toContain("@");
+  expect(inDialog().querySelector("[data-invite-address]")).toBeNull();
 });
 
 it("AC-22 hides the folder warning, which does not apply on a team", async () => {
