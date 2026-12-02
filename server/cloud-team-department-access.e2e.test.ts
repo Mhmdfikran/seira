@@ -265,6 +265,21 @@ describe("a limited member's turns, files and keys", () => {
     steps: [{ arguments: { bot_ids: [target], message: `${key}: please help`, reason: "Ada asked" }, ...(expectError ? { expectError: true } : {}) }],
   });
   const fallback = (key: string) => ({ key, repeat: true, match: [""], reply: "Noted." });
+  const call = (key: string, match: string, steps: Array<Record<string, unknown>>) => ({ key, match: [match], reply: `${key} done`, steps });
+  /** What one scripted tool call of a turn answered. */
+  const answer = (key: string, tool: string) => {
+    const step = keyed(key)?.evidence.find((entry) => entry.step?.tool === tool);
+    expect(step, `${key}: no ${tool} call`).toBeDefined();
+    return { text: (step!.response?.result?.content ?? []).map((part) => part.text).join("\n"), refused: Boolean(step!.response?.error || step!.response?.result?.isError) };
+  };
+  /** A conversation on Otter that only Olive reads. */
+  const oliveChat = async () => {
+    const opened = await as("olive", "POST", `/api/bots/${otter.id}/tasks`, { title: "Olive only" });
+    expect(opened.status, JSON.stringify(opened.body)).toBe(201);
+    return opened.body.task.threadId as string;
+  };
+  const receiver = () => team.base.replace(/:(\d+)$/, (_: string, port: string) => `:${Number(port) + 1}`);
+  const callBotApi = (botId: string, key: string) => fetch(`${receiver()}/hooks/api/bots/${botId}/messages`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ message: "Status?" }) });
   /** The inbox lines that name one conversation as their origin, whatever shape the inbox takes. */
   const inboxOf = async (who: string, threadId: string) => {
     const found: unknown[] = [];
@@ -290,7 +305,14 @@ describe("a limited member's turns, files and keys", () => {
     expect(chat.status, JSON.stringify(chat.body)).toBe(201);
     adaChat = chat.body.task.threadId as string;
     writeFileSync(plan(), JSON.stringify({
-      [otter.id]: { script: [handOff("O-CRANE", "HAND-TO-CRANE", crane.id, true), handOff("O-HERON", "HAND-TO-HERON", heron.id, false), fallback("O-ANY")] },
+      [otter.id]: { script: [
+        handOff("O-CRANE", "HAND-TO-CRANE", crane.id, true), handOff("O-HERON", "HAND-TO-HERON", heron.id, false),
+        call("O-ROOMS", "ADA-ROOMS", [{ tool: "list_rooms", arguments: {} }, { tool: "post_to_room", arguments: { group_id: mixedRoom, message: "From a chat Ada reads" }, expectError: true }]),
+        call("O-ROOMS-OLIVE", "OLIVE-ROOMS", [{ tool: "list_rooms", arguments: {} }]),
+        call("O-TODOS", "ADA-TODOS", [{ tool: "todo_list", arguments: {} }]),
+        call("O-TODOS-OLIVE", "OLIVE-TODOS", [{ tool: "todo_list", arguments: {} }]),
+        fallback("O-ANY"),
+      ] },
       [adaSeira.id]: { script: [
         handOff("A-CRANE", "HAND-TO-CRANE", "Ops Crane", true), handOff("A-ZEBRA", "HAND-TO-ZEBRA", "Finance Zebra", true),
         handOff("A-HERON", "HAND-TO-HERON", "Sales Heron", false), fallback("A-ANY"),
@@ -368,19 +390,17 @@ describe("a limited member's turns, files and keys", () => {
     expect((await as("olive", "PUT", `/api/bots/${otter.id}/access`, { everyone: "none", people: { [ADA.email]: "chat", [BOB.email]: "chat" } })).status).toBe(200);
     try {
       await grantAda({ departments: [{ name: "Sales", level: "chat" }], bots: [] });
-      const receiver = team.base.replace(/:(\d+)$/, (_: string, port: string) => `:${Number(port) + 1}`);
-      const call = (botId: string, key: string) => fetch(`${receiver}/hooks/api/bots/${botId}/messages`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ message: "Status?" }) });
       const hers = await as("ada", "POST", `/api/bots/${heron.id}/bot-api`, { enabled: true });
       expect(hers.status, JSON.stringify(hers.body)).toBe(200);
       const owners = await as("olive", "POST", `/api/bots/${otter.id}/bot-api`, { enabled: true });
       expect(owners.status, JSON.stringify(owners.body)).toBe(200);
-      expect((await call(heron.id, hers.body.key)).status).toBe(200);
-      expect((await call(otter.id, owners.body.key)).status).toBe(200);
+      expect((await callBotApi(heron.id, hers.body.key)).status).toBe(200);
+      expect((await callBotApi(otter.id, owners.body.key)).status).toBe(200);
       await expect.poll(idle, { timeout: 30_000 }).toBe(true);
       // The grant now caps Ada at view on Heron.
       await grantAda({ departments: [{ name: "Sales", level: "view" }], bots: [] });
-      expect((await call(heron.id, hers.body.key)).status).toBeGreaterThanOrEqual(400);
-      expect((await call(otter.id, owners.body.key)).status).toBe(200);
+      expect((await callBotApi(heron.id, hers.body.key)).status).toBeGreaterThanOrEqual(400);
+      expect((await callBotApi(otter.id, owners.body.key)).status).toBe(200);
     } finally {
       await as("olive", "POST", `/api/bots/${heron.id}/bot-api`, { enabled: false });
       await as("olive", "POST", `/api/bots/${otter.id}/bot-api`, { enabled: false });
@@ -435,4 +455,54 @@ describe("a limited member's turns, files and keys", () => {
     expect(await inboxOf("ada", money)).toBe(before.money);
     expect(await inboxOf("ada", sales)).not.toBe(before.sales);
   }, hostTimeout(180_000));
+
+  it("AC-38: names no room with a hidden bot in a chat Ada reads, and refuses a post to it", async () => {
+    await grantAda();
+    await say("ada", otter, "ADA-ROOMS please", otter.threadId);
+    await ran("O-ROOMS");
+    const listed = answer("O-ROOMS", "list_rooms");
+    expect(listed.text).toContain(salesRoom);
+    expect(listed.text).not.toContain(mixedRoom);
+    expect(listed.text).not.toContain("Sales and money");
+    expect(answer("O-ROOMS", "post_to_room").refused).toBe(true);
+    // The wall follows who reads the chat: Olive's own chat on the same bot names both rooms.
+    await say("olive", otter, "OLIVE-ROOMS please", await oliveChat());
+    await ran("O-ROOMS-OLIVE");
+    expect(answer("O-ROOMS-OLIVE", "list_rooms").text).toContain(mixedRoom);
+  }, hostTimeout(120_000));
+
+  it("AC-37: lists no team todo of a hidden bot in a chat Ada reads", async () => {
+    await grantAda();
+    const later = { kind: "at", at: Date.now() + 86_400_000 };
+    const added = await as("olive", "POST", "/api/todos", { todos: [{ title: "Zebra ledger close", botId: zebra.id, start: later }, { title: "Heron pipeline sweep", botId: heron.id, start: later }] });
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    try {
+      await say("ada", otter, "ADA-TODOS please", otter.threadId);
+      await ran("O-TODOS");
+      const listed = answer("O-TODOS", "todo_list").text;
+      expect(listed).toContain("Heron pipeline sweep");
+      expect(listed).not.toContain("Zebra ledger close");
+      await say("olive", otter, "OLIVE-TODOS please", await oliveChat());
+      await ran("O-TODOS-OLIVE");
+      expect(answer("O-TODOS-OLIVE", "todo_list").text).toContain("Zebra ledger close");
+    } finally {
+      for (const todo of added.body.todos as Array<{ id: string }>) await as("olive", "DELETE", `/api/todos/${todo.id}`);
+    }
+  }, hostTimeout(120_000));
+
+  // Last: Bob leaves the team here.
+  it("AC-35: stops a Bot API key once the person who made it leaves the team", async () => {
+    expect((await as("olive", "PUT", `/api/bots/${heron.id}/access`, { everyone: "none", people: { [ADA.email]: "chat", [BOB.email]: "edit" } })).status).toBe(200);
+    try {
+      const bobs = await as("bob", "POST", `/api/bots/${heron.id}/bot-api`, { enabled: true });
+      expect(bobs.status, JSON.stringify(bobs.body)).toBe(200);
+      expect((await callBotApi(heron.id, bobs.body.key)).status).toBe(200);
+      await expect.poll(idle, { timeout: 30_000 }).toBe(true);
+      const left = await team.signed("POST", "/api/cloud/team/member-left", { email: BOB.email });
+      expect(left.status, JSON.stringify(left.body)).toBe(200);
+      expect((await callBotApi(heron.id, bobs.body.key)).status).toBe(401);
+    } finally {
+      await as("olive", "POST", `/api/bots/${heron.id}/bot-api`, { enabled: false });
+    }
+  }, hostTimeout(120_000));
 });
