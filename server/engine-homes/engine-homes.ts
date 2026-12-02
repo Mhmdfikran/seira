@@ -136,9 +136,9 @@ export function withEngineHomes(instance: ProviderInstance, homes: EngineHomes =
     sendTurn: (input) => homes.within(input.threadId, () => adapter.sendTurn(input), input.botId),
     ...(warm ? { cacheKeepWarm: {
       ...warm,
-      ping: (threadId, options) => homes.within(threadId, () => warm.ping(threadId, options)),
+      ping: (threadId, options) => homes.within(threadId, () => warm.ping(threadId, options), options?.botId),
       // A summary forks the conversation's session, which lives in its audience's home, and starts the bot's servers there.
-      ...(warm.compact ? { compact: (threadId, options) => homes.within(threadId, () => warm.compact!(threadId, options)) } : {}),
+      ...(warm.compact ? { compact: (threadId, options) => homes.within(threadId, () => warm.compact!(threadId, options), options.botId) } : {}),
     } } : {}),
   };
   return instance;

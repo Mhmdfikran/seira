@@ -103,7 +103,7 @@ export function createWarmSummaryHost(deps: WarmSummaryHostDeps) {
     const compact = deps.instance(instanceId)?.adapter.cacheKeepWarm?.compact;
     const session = store.taskByThread(botId, threadId)?.resumeCursors[instanceId];
     if (!compact || typeof session !== "string") return { ok: false, reason: "the conversation has no session to summarize" };
-    const result = await compact(threadId, { instructions: summaryInstructions(sinceFreshStart(store.activePath(threadId))), session, signal: control.signal });
+    const result = await compact(threadId, { instructions: summaryInstructions(sinceFreshStart(store.activePath(threadId))), session, signal: control.signal, botId });
     if (!result.ok) return { ok: false, reason: result.reason, retry: result.busy === true && !control.signal.aborted };
     deps.book(target, result);
     // Applied only to the conversation as it was: on the same session, and with no turn begun since (but the one waiting).

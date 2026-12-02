@@ -5285,9 +5285,9 @@ const cacheKeepWarm = createCacheKeepWarm({
   },
   busy: ({ threadId, botId }) => threadBusy(botId, threadId) || botHasActiveTurn(botId) || Boolean(store.groupByThread(threadId)?.busyBotId),
   overBudget: () => spendState(cfg, DATA_DIR)?.exceeded === true || usageCapGate.refusal(undefined, false) !== null,
-  ping: async ({ threadId, instanceId }, signal) => {
+  ping: async ({ threadId, instanceId, botId }, signal) => {
     const warm = registry.get(instanceId)?.adapter.cacheKeepWarm;
-    return warm ? warm.ping(threadId, { signal }) : { ok: false, reason: "this engine cannot keep its cache warm" };
+    return warm ? warm.ping(threadId, { signal, botId }) : { ok: false, reason: "this engine cannot keep its cache warm" };
   },
   hold: ({ threadId, instanceId }, until) => { registry.get(instanceId)?.adapter.cacheKeepWarm?.hold(threadId, until); },
   book: bookForkUsage,

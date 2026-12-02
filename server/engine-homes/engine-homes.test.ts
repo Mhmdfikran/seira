@@ -120,6 +120,23 @@ describe("a home for each bot in a conversation a limited member reads", () => {
     expect(fallback).not.toBe(audienceHome(dataDir, "team"));
   });
 
+  it("runs a keep-warm ping and a warm summary in the home of the bot they name", async () => {
+    const homes = split();
+    const seen: Array<string | null> = [];
+    const instance = withEngineHomes({ adapter: {
+      sendTurn: async () => ({ turnId: "x" }),
+      cacheKeepWarm: {
+        ping: async () => { seen.push(homes.scope()); return { ok: false, reason: "test" }; }, hold: () => false,
+        compact: async () => { seen.push(homes.scope()); return { ok: false, reason: "test" }; },
+      },
+    } } as unknown as ProviderInstance, homes);
+    await instance.adapter.cacheKeepWarm!.ping("t-main", { botId: "ledger" });
+    await instance.adapter.cacheKeepWarm!.compact!("t-main", { instructions: "", botId: "ledger" });
+    const ledger = homes.within("t-main", () => homes.scope(), "ledger");
+    expect(seen).toEqual([ledger, ledger]);
+    expect(ledger).not.toBe(homes.within("t-main", () => homes.scope(), "scout"));
+  });
+
   it("gives scope() the key of the home that forSpawn uses", () => {
     const homes = split();
     for (const [thread, bot] of [["t-main", "scout"], ["t-main", "ledger"], ["t-main", undefined], ["t-bob", "scout"], ["t-room", "scout"]] as const) {
