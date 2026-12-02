@@ -9,7 +9,7 @@ import { personCodeErrorKey, requestPersonCode, type PersonCodeOffer, type Perso
 import { Layer } from "./Layer";
 import { PhoneAppLink } from "./PhoneAppLink";
 
-function CopyButton({ text, label }: { text: string; label: string }) {
+function CopyButton({ text, label }: { text: string; label: "personCode.copyCode" | "remote.serverPairing.copyLink" }) {
   const { state, copy } = useCopyFeedback(text);
   return (
     <button type="button" onClick={copy} className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[12px] text-ink-secondary hover:bg-control hover:text-ink">
