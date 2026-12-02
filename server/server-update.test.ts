@@ -8,7 +8,7 @@ import type { RequestAuth } from "./request-auth.ts";
 import { requiredScope } from "./request-auth.ts";
 import { mayUpdateServer } from "./routes/update-check.ts";
 import {
-  createServerUpdater, parseRun, parseRunner, readHostFacts, REQUEST_GAP_MS, runOf, serverUpdateStatus, START_WAIT_MS,
+  createServerUpdater, parseRun, parseRunner, readHostFacts, REQUEST_GAP_MS, runOf, serverUpdateStatus, serviceRunnerSetup, START_WAIT_MS,
   type HostFacts, type PendingUpdate,
 } from "./server-update.ts";
 import type { UpdateCheck } from "./update-check.ts";
@@ -118,6 +118,40 @@ describe("the button's state", () => {
     expect(status({ install: "npm", check: npm, facts: { ...service, writable: false } })).toMatchObject({ mode: "command", command: "npm install -g @seira-bot/seira@0.1.151" });
     expect(status({ install: "npm", check: npm, facts: runner })).toMatchObject({ mode: "command", command: "npm install -g @seira-bot/seira@0.1.151" });
     expect(status({ install: "docker", facts: service })).toMatchObject({ mode: "command", command: "git pull && ./update.sh" });
+  });
+
+  it("tells an npm service with no host runner how to put one in place", () => {
+    const npm: UpdateCheck = { ...available, install: "npm", command: "npm install -g @seira-bot/seira@0.1.151", restart: true };
+    const none: HostFacts = { runner: null, writable: false, last: null };
+    expect(status({ install: "npm", check: npm, facts: none, service: true })).toMatchObject({
+      mode: "command", why: "no-runner", command: "npm install -g @seira-bot/seira@0.1.151", setup: serviceRunnerSetup("0.1.150"),
+    });
+    const plain = status({ install: "npm", check: npm, facts: none });
+    expect(plain).not.toHaveProperty("setup");
+    expect(plain).not.toHaveProperty("why");
+    const service: HostFacts = { ...runner, runner: { layout: "service", dir: "/opt/seira-npm", held: false, release: true, unit: "seira" } };
+    expect(status({ install: "npm", check: npm, facts: service, service: true })).toMatchObject({ mode: "button", layout: "service" });
+    expect(status({ install: "docker", facts: none, service: true })).not.toHaveProperty("why");
+  });
+
+  it("offers no runner setup command for a version that is not a release", () => {
+    const npm: UpdateCheck = { ...available, install: "npm", command: "npm install -g @seira-bot/seira@0.1.151", restart: true };
+    const none: HostFacts = { runner: null, writable: false, last: null };
+    const noRunner = status({ install: "npm", check: npm, facts: none, service: true, version: "dev" });
+    expect(noRunner).toMatchObject({ mode: "command", command: "npm install -g @seira-bot/seira@0.1.151" });
+    expect(noRunner).not.toHaveProperty("setup");
+    expect(noRunner).not.toHaveProperty("why");
+    const service: HostFacts = { ...runner, runner: { layout: "service", dir: "/opt/seira-npm", held: false, release: true, unit: "seira" } };
+    const withRunner = status({ install: "npm", check: npm, facts: service, service: true, version: "0.1.198; id" });
+    expect(withRunner).toMatchObject({ mode: "button", layout: "service" });
+    expect(withRunner).not.toHaveProperty("setup");
+  });
+
+  it("builds the runner setup command only from a release version", () => {
+    expect(serviceRunnerSetup("0.1.198")).toBe(
+      "curl -fsSL https://raw.githubusercontent.com/seira-bot/seira/v0.1.198/deploy/service-update-runner.sh -o service-update-runner.sh && sudo bash service-update-runner.sh --install",
+    );
+    for (const bad of ["dev", "", "0.1.198-beta.1", "0.1.198; rm -rf /", "0.1.198 && id", "$(id)", "0.1", "01.1.1"]) expect(serviceRunnerSetup(bad)).toBeUndefined();
   });
 
   it("never offers the button for a build of main: it says so, with the command that moves it to stable", () => {
