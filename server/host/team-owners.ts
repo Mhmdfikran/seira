@@ -16,7 +16,7 @@ export type { AskViewer } from "../ask-routing.ts";
 export interface TeamOwnersDeps {
   team: CloudTeam | null;
   dataDir: string;
-  sessions: Pick<SessionRegistry, "list" | "onSessionIssued">;
+  sessions: Pick<SessionRegistry, "list" | "record" | "onSessionIssued">;
   store(): Pick<Store, "bots" | "bot" | "patchBot">;
   audienceOf(threadId: string): Audience;
   starters: { get(threadId: string): string | undefined; set(threadId: string, person: string): void };
@@ -28,7 +28,13 @@ export function createTeamOwners(deps: TeamOwnersDeps) {
   const team = deps.team;
   const people = team ? createTeamPeople(deps.dataDir) : null;
   if (people) {
-    for (const session of deps.sessions.list()) if (session.email && session.teamRole) people.seen(session.email, session.teamRole);
+    // Only what the Admin paired fills the directory, as the listener below. At a start it adds only people it does not
+    // hold yet: a later word (a role the roster check reported, a removal) is never undone by an older session.
+    const held = new Set(people.everyone().map((person) => person.email));
+    for (const row of deps.sessions.list()) {
+      const session = deps.sessions.record(row.id);
+      if (session?.membershipAuthority === "team" && session.email && session.teamRole && !held.has(session.email.trim().toLowerCase())) people.seen(session.email, session.teamRole);
+    }
     deps.sessions.onSessionIssued((session) => {
       if (session.membershipAuthority === "team" && session.email && session.teamRole) people.seen(session.email, session.teamRole);
     });

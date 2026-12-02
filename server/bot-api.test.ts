@@ -164,6 +164,14 @@ describe("keys withdrawn by a test", () => {
     expect(manager.authorize("b3", nobody)).toBe(true);
     expect(manager.revokeWhere(() => false)).toEqual([]);
   });
+
+  it("names each person who made a key that still works, once", () => {
+    const { manager } = harness();
+    manager.enable("b1", "p_dan"); manager.enable("b2", "p_dan"); manager.enable("b3", "p_ada"); manager.enable("b4");
+    expect(manager.makers().sort()).toEqual(["p_ada", "p_dan"]);
+    manager.revokeMintedBy("p_dan");
+    expect(manager.makers()).toEqual(["p_ada"]);
+  });
 });
 
 describe("a caller's image tags", () => {

@@ -178,14 +178,18 @@ opening the website.
 
 ### Signed in without a desktop
 
-Every 5 minutes (give or take a minute) the Team Cloud asks the Admin about everyone with a team session used in the last
-hour (`server/cloud-team-roster.ts`): `POST <Admin>/api/cloud/machines/team-member { v: 1, emails }`, at most 50, signed
-with the bootstrap secret in its own context (`teamRosterSignature`). The answer is each address's role now, or null.
+Every 5 minutes (give or take a minute), and once a minute after a start, the Team Cloud asks the Admin about everyone
+with a team session used in the last hour (`server/cloud-team-roster.ts`): `POST <Admin>/api/cloud/machines/team-member
+{ v: 1, emails }`, at most 50, signed with the bootstrap secret in its own context (`teamRosterSignature`). In a second
+request it asks about each person in the team directory whose Bot API key still works, with or without a session, 50
+at a time in turn. The answer is each address's role now, or null.
 
 - **Someone removed, or whose role changed**, is signed out at that check, within about 6 minutes, even without the Admin's
   `member-left` (which ends their sessions at once). A role in the answer never upgrades a session: the old role's ends.
-  The team directory (`team-people.json`) takes each role in the answer, and the Bot API keys of an address the answer
-  names as not in the team stop at once.
+  The team directory (`team-people.json`) takes each role in the answer. An address the answer names as not in the team
+  is recorded there as left, as `member-left` does, and its Bot API keys stop at once (`keyMakerRoster`,
+  `server/host/key-maker.ts`). At a start the directory takes only people it does not hold yet, and only from sessions
+  the Admin paired, so an older session never undoes a later role or a removal.
 - **A session in use** ends no sooner than an hour after its last use while the Admin keeps finding its person in the team
   (`vouchMember`: a phone's `memberCheckedAt`, anyone else's `vouchedAt`), so a browser or a phone stays signed in with no
   desktop.
@@ -922,8 +926,10 @@ admins only. A member with no entry sees the whole team, as before.
   does not forget it (`server/host/access-turns.ts`). A Bot API key that a limited member made works only while they
   can edit that bot, so a narrower choice stops it at once. The server checks the maker of every key at each call
   against the team directory, which holds only what the Admin said (`server/host/key-maker.ts`): a maker it does not
-  name, who left the team, or whose directory cannot be read, answers as a wrong key, and the role there decides. The
-  Admin's roster check keeps each role current and switches off the keys of an address it says is not in the team. If
+  name, who left the team, whose last word from the Admin is more than a day old, or whose directory cannot be read,
+  answers as a wrong key, and the role there decides. The Admin's roster check asks about every maker of a key that
+  still works, so each role stays current without a session, and an address it says is not in the team is recorded as
+  left and loses its keys. If
   the choices cannot be read, keys are kept as they are. A "shared with you" notice, a line about a shared conversation and an answer to a bot's
   question reach a limited member only for bots they still see. A file opens for them only when every conversation that
   uses it shows for them. Routines they wrote keep running, as when someone leaves.

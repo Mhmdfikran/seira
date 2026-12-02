@@ -1,6 +1,6 @@
 // A Team Cloud's roster check: every 5 minutes it asks the Admin, signed with its bootstrap secret, whether the people
-// whose sessions were used in the last hour are still in the team, and at which role (the Cloud service's team documentation,
-// "A session that lives without a desktop"). A member found at their role keeps each session they use until an hour after its
+// whose sessions were used in the last hour, and the people whose Bot API keys still work, are still in the team, and at
+// which role (the Cloud service's team documentation, "A session that lives without a desktop"). A member found at their role keeps each session they use until an hour after its
 // last use, so a browser or a phone stays signed in with no desktop re-pairing; anyone the Admin no longer lists is signed
 // out at once, at the next check.
 // Security invariants: membership is the Admin's word only, read fresh, about this Cloud's own team. No answer changes
@@ -15,6 +15,8 @@ import { cloudSignedHeaders } from "./cloud-signed-headers.ts";
 /** On the Admin; must match the path the Cloud service serves this check on. */
 export const TEAM_ROSTER_ADMIN_PATH = "/api/cloud/machines/team-member";
 export const TEAM_ROSTER_EVERY_MS = 5 * 60_000;
+/** The first check after a start: a key maker whose last word is old (host/key-maker.ts) waits a minute at most. */
+export const TEAM_ROSTER_FIRST_MS = 60_000;
 /** The Admin's own limit on one ask. */
 export const TEAM_ROSTER_MAX = 50;
 const FETCH_TIMEOUT_MS = 15_000, ANSWER_MAX_BYTES = 64 * 1024;
@@ -37,8 +39,12 @@ export interface TeamRosterOptions {
   /** The Admin found this member in the team at `role` just now. The team directory (team-people.ts) keeps that role, so a
    * check that reads it (a Bot API key's maker) follows a role change. */
   vouched?: (email: string, role: TeamRole) => void;
-  /** The Admin answered that this address is not in the team: what the person made here stops working. */
+  /** The Admin answered that this address is not in the team: the directory records that they left, and what the person
+   * made here stops working. */
   notInTeam?: (email: string) => void;
+  /** The addresses of the people whose Bot API keys still work. The check asks about them too, in a request of its own,
+   * whether or not they have a session, so a role change or a removal reaches their keys. */
+  keyMakers?: () => readonly string[];
   fetchImpl?: typeof fetch;
   log?: (line: string) => void;
   now?: () => number;
@@ -58,11 +64,25 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
   const fetcher = options.fetchImpl ?? globalThis.fetch;
   const setTimer = options.setTimer ?? ((run, ms) => setTimeout(run, ms));
   const clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>));
-  let timer: Timer | null = null, stopped = false, running: Promise<void> | null = null;
+  let timer: Timer | null = null, stopped = false, running: Promise<void> | null = null, makerTurn = 0;
+
+  /** The key makers to ask about this time, besides `asked`: all of them, or the next TEAM_ROSTER_MAX in turn. */
+  const makersToAsk = (asked: readonly string[]): string[] => {
+    const rest = [...new Set((options.keyMakers?.() ?? []).map((email) => email.trim().toLowerCase()))].filter((email) => email && !asked.includes(email));
+    if (rest.length <= TEAM_ROSTER_MAX) return rest;
+    const start = makerTurn % rest.length;
+    makerTurn = start + TEAM_ROSTER_MAX;
+    return [...rest.slice(start), ...rest.slice(0, start)].slice(0, TEAM_ROSTER_MAX);
+  };
 
   const ask = async (): Promise<void> => {
-    const emails = options.sessions.membersToVouch(TEAM_ROSTER_MAX);
-    if (!emails.length) return;
+    const recent = options.sessions.membersToVouch(TEAM_ROSTER_MAX);
+    if (recent.length) await askAbout(recent);
+    const makers = makersToAsk(recent);
+    if (makers.length) await askAbout(makers);
+  };
+
+  const askAbout = async (emails: string[]): Promise<void> => {
     const body = JSON.stringify({ v: 1, emails });
     const timestamp = String(Math.floor(now() / 1000)), nonce = randomBytes(18).toString("base64url");
     let response: Response;
@@ -95,9 +115,9 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
     if (left) log(`team roster: ${left} session(s) ended for people no longer in the team`);
   };
 
-  const schedule = () => {
+  const schedule = (first = false) => {
     if (stopped) return;
-    timer = setTimer(() => { timer = null; void check().finally(schedule); }, Math.round(TEAM_ROSTER_EVERY_MS * (1 + 0.2 * random())));
+    timer = setTimer(() => { timer = null; void check().finally(() => schedule()); }, Math.round((first ? TEAM_ROSTER_FIRST_MS : TEAM_ROSTER_EVERY_MS) * (1 + 0.2 * random())));
     timer.unref?.();
   };
   const check = (): Promise<void> => {
@@ -105,7 +125,7 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
     running ??= ask().catch((error: unknown) => log(`team roster: ${error instanceof Error ? error.message : String(error)}`)).finally(() => { running = null; });
     return running;
   };
-  schedule();
+  schedule(true);
   return {
     check,
     stop() {
@@ -119,11 +139,11 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
 let cloudTeam: TeamRoster | null = null;
 
 /** A Team Cloud only: a My Cloud is one person's, and its sessions are its owner's. */
-export function startCloudTeamRoster(input: { cloudHome: CloudHomeConfig | null } & Pick<TeamRosterOptions, "sessions" | "vouched" | "notInTeam">): void {
+export function startCloudTeamRoster(input: { cloudHome: CloudHomeConfig | null } & Pick<TeamRosterOptions, "sessions" | "vouched" | "notInTeam" | "keyMakers">): void {
   const { cloudHome } = input;
   if (!cloudHome?.team || cloudTeam) return;
   cloudTeam = startTeamRoster({ machineId: cloudHome.machineId, adminOrigin: cloudHome.adminOrigin, secret: cloudHome.bootstrapSecret, sessions: input.sessions,
-    ...(input.vouched ? { vouched: input.vouched } : {}), ...(input.notInTeam ? { notInTeam: input.notInTeam } : {}),
+    ...(input.vouched ? { vouched: input.vouched } : {}), ...(input.notInTeam ? { notInTeam: input.notInTeam } : {}), ...(input.keyMakers ? { keyMakers: input.keyMakers } : {}),
     log: (line) => console.log(`team cloud: ${line}`) });
 }
 

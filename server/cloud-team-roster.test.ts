@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { startTeamRoster, TEAM_ROSTER_ADMIN_PATH, teamRosterSignature, type TeamRosterOptions } from "./cloud-team-roster.ts";
+import { startTeamRoster, TEAM_ROSTER_ADMIN_PATH, TEAM_ROSTER_EVERY_MS, TEAM_ROSTER_FIRST_MS, TEAM_ROSTER_MAX, teamRosterSignature, type TeamRosterOptions } from "./cloud-team-roster.ts";
 import { SessionRegistry } from "./sessions.ts";
 import { expectBothCloudSignedNames } from "./testing/cloud-signed-assert.ts";
 
@@ -36,7 +36,7 @@ function phoneSession(token: string) {
 }
 
 /** The Admin as the Team Cloud meets it: checks the signature, answers each address's role from `roster`. */
-function admin(roster: Record<string, string | null>, options: { status?: number; down?: boolean } & Pick<TeamRosterOptions, "vouched" | "notInTeam"> = {}) {
+function admin(roster: Record<string, string | null>, options: { status?: number; down?: boolean } & Pick<TeamRosterOptions, "vouched" | "notInTeam" | "keyMakers"> = {}) {
   const asked: string[][] = [];
   const fetchImpl = (async (url: string, init: RequestInit) => {
     if (options.down) throw new TypeError("fetch failed");
@@ -50,7 +50,7 @@ function admin(roster: Record<string, string | null>, options: { status?: number
     return Response.json({ members: Object.fromEntries(emails.map((email) => [email, roster[email] ?? null])) });
   }) as unknown as typeof fetch;
   const roster_ = startTeamRoster({ machineId: "cm-home", adminOrigin: ADMIN, secret: SECRET, sessions: registry, fetchImpl, now: () => clock,
-    ...(options.vouched ? { vouched: options.vouched } : {}), ...(options.notInTeam ? { notInTeam: options.notInTeam } : {}),
+    ...(options.vouched ? { vouched: options.vouched } : {}), ...(options.notInTeam ? { notInTeam: options.notInTeam } : {}), ...(options.keyMakers ? { keyMakers: options.keyMakers } : {}),
     setTimer: () => ({}), clearTimer: () => {} });
   return { check: roster_.check, asked };
 }
@@ -139,6 +139,38 @@ describe("a Team Cloud's roster check", () => {
     await check();
     expect(vouched, "the demoted Admin's new role reaches the directory").toEqual([["ben@acme.test", "member"]]);
     expect(gone).toEqual([ADA.email]);
+  });
+
+  it("asks about the makers of keys that still work, in a request of their own, with no session at all", async () => {
+    const vouched: Array<[string, string]> = [], gone: string[] = [];
+    const { check, asked } = admin({ "ben@acme.test": "member" }, { keyMakers: () => ["Ben@acme.test", "cy@acme.test"], vouched: (email, role) => vouched.push([email, role]), notInTeam: (email) => gone.push(email) });
+    await check();
+    expect(asked).toEqual([["ben@acme.test", "cy@acme.test"]]);
+    expect(vouched).toEqual([["ben@acme.test", "member"]]);
+    expect(gone).toEqual(["cy@acme.test"]);
+  });
+
+  it("asks once about a key maker who also has a session, and asks about every maker in turn when there are many", async () => {
+    const ada = browserSession();
+    const many = Array.from({ length: TEAM_ROSTER_MAX + 20 }, (_, index) => `m${index}@acme.test`);
+    const { check, asked } = admin({ [ADA.email]: "member" }, { keyMakers: () => [ADA.email, ...many] });
+    clock += 5 * MINUTE;
+    registry.authenticate(ada);
+    await check();
+    expect(asked[0]).toEqual([ADA.email]);
+    expect(asked[1]).toHaveLength(TEAM_ROSTER_MAX);
+    expect(asked.flat().filter((email) => email === ADA.email)).toHaveLength(1);
+    await check();
+    expect(new Set(asked.slice(1).flat().filter((email) => email !== ADA.email)), "two checks reach every maker").toEqual(new Set(many));
+  });
+
+  it("checks one minute after a start, then every five minutes", () => {
+    const delays: number[] = [], runs: Array<() => void> = [];
+    const roster = startTeamRoster({ machineId: "cm-home", adminOrigin: ADMIN, secret: SECRET, sessions: registry, random: () => 0, fetchImpl: (async () => Response.json({ members: {} })) as unknown as typeof fetch,
+      setTimer: (next, ms) => { delays.push(ms); runs.push(next); return {}; }, clearTimer: () => {} });
+    expect(delays).toEqual([TEAM_ROSTER_FIRST_MS]);
+    runs[0]!();
+    return new Promise<void>((resolve) => setTimeout(() => { expect(delays).toEqual([TEAM_ROSTER_FIRST_MS, TEAM_ROSTER_EVERY_MS]); roster.stop(); resolve(); }, 10));
   });
 
   it("tells the directory nothing when the Admin cannot answer", async () => {
