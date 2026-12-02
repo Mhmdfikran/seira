@@ -100,7 +100,7 @@ export function teamInbox(options: { team?: boolean; representative?: TeamMessag
     audienceOf,
     starters: { get: (threadId) => starters.get(threadId), set: (threadId, person) => { starters.set(threadId, person); } },
     sees: (person) => ({
-      bot: () => true,
+      bot: (botId) => !(person.role === "member" && hidden.includes(botId)),
       thread: (threadId) => {
         if (person.role === "member" && hidden.includes(threadId)) return false;
         const audience = audienceOf(threadId);

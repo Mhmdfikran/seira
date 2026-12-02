@@ -92,12 +92,12 @@ describe("message_person", () => {
     expect(f.team.prompt("bens-chief", inbox.threadId, true)).not.toContain("Waiting on");
   });
 
-  it("does not carry an answer to a conversation the person can no longer open (AC-30)", () => {
+  it("does not carry an answer to a team bot the person can no longer use (AC-30)", () => {
     const f = fixture();
     f.team.pass("reporter", "rep-main", "Ben", "Which chart goes first?");
     const inbox = f.inboxOf(BEN);
     f.said(inbox.threadId, "Tell Reporter the revenue chart.", BEN);
-    f.hidden.push("rep-main");
+    f.hidden.push("reporter");
     expect(f.team.pass("bens-chief", inbox.threadId, "Reporter", "The revenue chart.")).toMatchObject({ status: 404 });
     expect(f.continued).toEqual([]);
   });
