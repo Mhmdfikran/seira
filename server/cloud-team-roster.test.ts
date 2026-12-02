@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { startTeamRoster, TEAM_ROSTER_ADMIN_PATH, teamRosterSignature } from "./cloud-team-roster.ts";
+import { startTeamRoster, TEAM_ROSTER_ADMIN_PATH, teamRosterSignature, type TeamRosterOptions } from "./cloud-team-roster.ts";
 import { SessionRegistry } from "./sessions.ts";
 import { expectBothCloudSignedNames } from "./testing/cloud-signed-assert.ts";
 
@@ -36,7 +36,7 @@ function phoneSession(token: string) {
 }
 
 /** The Admin as the Team Cloud meets it: checks the signature, answers each address's role from `roster`. */
-function admin(roster: Record<string, string | null>, options: { status?: number; down?: boolean } = {}) {
+function admin(roster: Record<string, string | null>, options: { status?: number; down?: boolean } & Pick<TeamRosterOptions, "vouched" | "notInTeam"> = {}) {
   const asked: string[][] = [];
   const fetchImpl = (async (url: string, init: RequestInit) => {
     if (options.down) throw new TypeError("fetch failed");
@@ -50,6 +50,7 @@ function admin(roster: Record<string, string | null>, options: { status?: number
     return Response.json({ members: Object.fromEntries(emails.map((email) => [email, roster[email] ?? null])) });
   }) as unknown as typeof fetch;
   const roster_ = startTeamRoster({ machineId: "cm-home", adminOrigin: ADMIN, secret: SECRET, sessions: registry, fetchImpl, now: () => clock,
+    ...(options.vouched ? { vouched: options.vouched } : {}), ...(options.notInTeam ? { notInTeam: options.notInTeam } : {}),
     setTimer: () => ({}), clearTimer: () => {} });
   return { check: roster_.check, asked };
 }
@@ -127,6 +128,25 @@ describe("a Team Cloud's roster check", () => {
     expect(registry.authenticate(ben), "an Admin made a User: their admin session ends").toBeNull();
     expect(registry.authenticate(cleo), "a User made an Admin: the member session ends rather than gaining admin").toBeNull();
     expect(registry.list().some((session) => session.scopes.includes("admin"))).toBe(false);
+  });
+
+  it("tells the team directory each role the Admin reports, and names each address it says is not in the team", async () => {
+    const ada = browserSession(), ben = browserSession({ email: "ben@acme.test", role: "admin" });
+    const vouched: Array<[string, string]> = [], gone: string[] = [];
+    const { check } = admin({ [ADA.email]: null, "ben@acme.test": "member" }, { vouched: (email, role) => vouched.push([email, role]), notInTeam: (email) => gone.push(email) });
+    clock += 5 * MINUTE;
+    registry.authenticate(ada); registry.authenticate(ben);
+    await check();
+    expect(vouched, "the demoted Admin's new role reaches the directory").toEqual([["ben@acme.test", "member"]]);
+    expect(gone).toEqual([ADA.email]);
+  });
+
+  it("tells the directory nothing when the Admin cannot answer", async () => {
+    browserSession();
+    const vouched: string[] = [], gone: string[] = [];
+    const { check } = admin({}, { down: true, vouched: (email) => vouched.push(email), notInTeam: (email) => gone.push(email) });
+    await check();
+    expect([vouched, gone]).toEqual([[], []]);
   });
 
   it("never keeps a script's token or a move-in sign-in alive", async () => {
