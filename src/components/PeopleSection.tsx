@@ -15,7 +15,7 @@ import type { JoinedPerson, PeoplePlanStatus } from "../../shared/people-plan";
 import { CopyLink, inviteLink } from "./InviteLink";
 import { InviteDialog } from "./InviteDialog";
 import { PersonCodePanel } from "./PersonCodePanel";
-import { personNeedsCode, serverGivesPersonCodes } from "@/lib/person-code";
+import { personNeedsCode, serverGivesPersonCodes, serverSupportsPersonCodes } from "@/lib/person-code";
 import { grantFor, loadDepartmentChoices, saveDepartmentAccess, type AccessGrant, type DepartmentChoices } from "@/lib/department-access";
 import type { GrantLevel } from "../../shared/department-access";
 
@@ -224,7 +224,7 @@ export function PeopleSection({ simple = false, startOpen = false }: { simple?: 
   const [choices, setChoices] = useState<DepartmentChoices | null>(null);
   const [plan, setPlan] = useState<PeoplePlanStatus | null>(null);
   const [codesOffered, setCodesOffered] = useState(false);
-  const [codeFor, setCodeFor] = useState<string | null>(null);
+  const [codeFor, setCodeFor] = useState<{ entry: string; role: Role } | null>(null);
   const [dialog, setDialog] = useState<{ edit?: { entry: string; grant: AccessGrant | null } } | null>(null);
 
   const load = useCallback(async () => {
@@ -247,7 +247,7 @@ export function PeopleSection({ simple = false, startOpen = false }: { simple?: 
       };
       const authority = readMembership(config);
       setMembership(authority);
-      setCodesOffered(serverGivesPersonCodes(config));
+      setCodesOffered(serverGivesPersonCodes(config) && (await serverSupportsPersonCodes()));
       setLists(current);
       const signedIn = Array.isArray(sessions?.sessions) ? sessions.sessions : [];
       const spent = Array.isArray(usage?.groups) ? usage.groups : [];
@@ -330,13 +330,13 @@ export function PeopleSection({ simple = false, startOpen = false }: { simple?: 
           onRole={(person, next) => { if (lists) void save(withEntry(lists, person.entry, next)); }}
           onRemove={(person) => (person.via ? void removeJoined(person.entry) : remove(person.entry))}
           onLink={(person) => setLink(inviteLink(base, person.entry))}
-          onCode={codesOffered ? (person) => setCodeFor(person.entry) : undefined}
+          onCode={codesOffered ? (person) => setCodeFor({ entry: person.entry, role: person.role }) : undefined}
           access={choices && !choices.access.unreadable ? choices.access.people : null}
           botName={botName}
           onAccess={(person) => setDialog({ edit: { entry: person.entry, grant: choices ? grantFor(choices.access.people, person.entry) ?? null : null } })}
         />
       </div>
-      {codeFor && <PersonCodePanel entry={codeFor} onClose={() => setCodeFor(null)} />}
+      {codeFor && <PersonCodePanel entry={codeFor.entry} role={codeFor.role} onClose={() => setCodeFor(null)} />}
       <InviteDialog open={dialog !== null} edit={dialog?.edit} onClose={() => setDialog(null)} onDone={() => void load()} />
       {!simple && <p className="mt-3 text-[12px] leading-relaxed text-ink-secondary">{t("people.note")}</p>}
     </>

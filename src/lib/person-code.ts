@@ -11,8 +11,24 @@ export interface PersonCodeOffer {
   person: string;
 }
 
-export function requestPersonCode(entry: string): Promise<PersonCodeOffer> {
-  return api("/api/auth/pairing", { method: "POST", body: JSON.stringify({ person: entry }) });
+export type PersonRole = "admin" | "member";
+
+/** Older servers ignore `person` and mint a plain code; such a code is cancelled and never shown. */
+export async function requestPersonCode(entry: string, role: PersonRole): Promise<PersonCodeOffer> {
+  const scopes = role === "admin" ? ["admin", "client"] : ["client"];
+  const offer: PersonCodeOffer = await api("/api/auth/pairing", { method: "POST", body: JSON.stringify({ person: entry, scopes }) });
+  if (typeof offer?.person === "string" && offer.person.trim().toLowerCase() === entry.trim().toLowerCase()) return offer;
+  if (typeof offer?.id === "string" && offer.id) await api(`/api/auth/pairing/${encodeURIComponent(offer.id)}`, { method: "DELETE" }).catch(() => {});
+  throw Object.assign(new Error("person mismatch"), { body: { code: "person_mismatch" } });
+}
+
+export async function serverSupportsPersonCodes(): Promise<boolean> {
+  try {
+    const answer = await api("/api/auth/pairing");
+    return answer?.personCodes === true;
+  } catch {
+    return false;
+  }
 }
 
 export function personCodeErrorKey(error: unknown): "personCode.signedIn" | "personCode.notListed" | "personCode.failed" {

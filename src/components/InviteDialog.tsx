@@ -9,7 +9,7 @@ import { planPrice } from "@/lib/cloud-plan";
 import { inviteAddsToBot } from "@/lib/invite-access";
 import { pageIsThisComputer } from "@/lib/companion-bridge";
 import { inviteChips, splitAddresses, type InviteChip } from "@/lib/invite-emails";
-import { personNeedsCode, serverGivesPersonCodes } from "@/lib/person-code";
+import { personNeedsCode, serverGivesPersonCodes, serverSupportsPersonCodes, type PersonRole } from "@/lib/person-code";
 import { seatView } from "@/lib/invite-seats";
 import { inviteEntries, loadDepartmentChoices, openFolderDepartments, saveDepartmentAccess, type DepartmentChoices } from "@/lib/department-access";
 import type { PeoplePlanStatus } from "../../shared/people-plan";
@@ -38,7 +38,7 @@ const BOTS_FILTER_FROM = 9;
 const TEXT_BUTTON = "inline-flex min-h-8 items-center text-[12px] font-medium text-accent hover:underline";
 const CARD = "flex min-w-0 flex-col gap-0.5 rounded-lg border p-3 text-[13px]";
 
-interface Sent { entry: string; link: string }
+interface Sent { entry: string; link: string; role: PersonRole }
 
 function sendLabel(count: number): string {
   if (count === 0) return t("invite.send");
@@ -51,7 +51,7 @@ function SentRow({ sent }: { sent: Sent }) {
   const [serverOffers, setServerOffers] = useState(false);
   useEffect(() => {
     let live = true;
-    if (!sent.entry.startsWith("@")) void api("/api/config").then((config) => { if (live) setServerOffers(serverGivesPersonCodes(config)); }).catch(() => {});
+    if (!sent.entry.startsWith("@")) void Promise.all([api("/api/config"), serverSupportsPersonCodes()]).then(([config, supported]) => { if (live) setServerOffers(supported && serverGivesPersonCodes(config)); }).catch(() => {});
     return () => { live = false; };
   }, [sent.entry]);
   const codeOffered = serverOffers && personNeedsCode({ isDomain: sent.entry.startsWith("@"), devices: 0 });
@@ -66,7 +66,7 @@ function SentRow({ sent }: { sent: Sent }) {
         </button>
       </div>
       {codeOffered && <button type="button" data-invite-code={sent.entry} onClick={() => setCodeOpen(true)} className={`${TEXT_BUTTON} mt-1`}>{t("personCode.button")}</button>}
-      {codeOpen && <PersonCodePanel entry={sent.entry} onClose={() => setCodeOpen(false)} />}
+      {codeOpen && <PersonCodePanel entry={sent.entry} role={sent.role} onClose={() => setCodeOpen(false)} />}
     </li>
   );
 }
@@ -326,7 +326,7 @@ function InviteBody({ onClose, onDone, preset, edit }: Omit<InviteDialogProps, "
     setBusy(true);
     try {
       await inviteEntries(fresh, role, wanted, fresh.some((entry) => sharedWith(entry).length > 0));
-      setSent(fresh.map((entry) => ({ entry, link: inviteLink(base, entry) })));
+      setSent(fresh.map((entry) => ({ entry, link: inviteLink(base, entry), role })));
     } catch (cause) {
       setError(cause instanceof Error && cause.message ? cause.message : t("people.access.failed"));
     } finally {

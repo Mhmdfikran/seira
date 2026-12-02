@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 import { formatTime } from "@/lib/clock-time";
 import { useCopyFeedback } from "@/lib/copy-text";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
-import { personCodeErrorKey, requestPersonCode, type PersonCodeOffer } from "@/lib/person-code";
+import { personCodeErrorKey, requestPersonCode, type PersonCodeOffer, type PersonRole } from "@/lib/person-code";
 import { Layer } from "./Layer";
 import { PhoneAppLink } from "./PhoneAppLink";
 
@@ -19,7 +19,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-export function PersonCodePanel({ entry, onClose }: { entry: string; onClose: () => void }) {
+export function PersonCodePanel({ entry, role, onClose }: { entry: string; role: PersonRole; onClose: () => void }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const attempt = useRef(0);
@@ -33,7 +33,7 @@ export function PersonCodePanel({ entry, onClose }: { entry: string; onClose: ()
     setBusy(true);
     setError(null);
     try {
-      const next = await requestPersonCode(entry);
+      const next = await requestPersonCode(entry, role);
       if (attempt.current !== mine) return;
       setOffer(next);
     } catch (cause) {
@@ -43,7 +43,7 @@ export function PersonCodePanel({ entry, onClose }: { entry: string; onClose: ()
     } finally {
       if (attempt.current === mine) setBusy(false);
     }
-  }, [entry]);
+  }, [entry, role]);
 
   useEffect(() => {
     void load();
