@@ -901,8 +901,13 @@ admins only. A member with no entry sees the whole team, as before.
   (`limitedReader`). The bot box does the confining: on a team server without it, a bot's commands can still reach the
   folder on disk.
 - **Bot to bot.** As on a self-hosted server, a bot in a chosen department reaches only bots of its own department,
-  and a bot chosen for a member reaches only bots that member sees too (`wallBetween`). A person's own Seira hands
-  work on for its person as before (above).
+  and a bot chosen for a member reaches only bots that member sees too (`wallBetween`). A bot a limited member can chat
+  with never hands work to a bot their choices give at Can view, so they cannot drive that bot through another one. A
+  limited member's own Seira hands work only to bots their choices give at Can chat.
+- **Later changes.** A Bot API key that a limited member made works only while they can edit that bot, so a narrower
+  choice stops it at once. A "shared with you" notice, a line about a shared conversation and an answer to a bot's
+  question reach a limited member only for bots they still see. A file opens for them only when every conversation that
+  uses it shows for them. Routines they wrote keep running, as when someone leaves.
 - **Relayed messages.** A message another app relays for a limited member needs Can chat on that bot in their choices
   too.
 - **Leaving.** When the Admin reports that a member left, their entry goes. Joining again starts with the whole team.

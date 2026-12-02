@@ -172,6 +172,9 @@ export function createDepartmentAccessHost(deps: DepartmentAccessHostDeps) {
     walls = null;
     resolvedGrants = null;
     deps.forgetVisibility();
+    // Grants that cannot be read hide every team bot from members for now: withdraw nothing then, since the check at use
+    // already refuses those keys and they work again once the file is fixed.
+    if (deps.access.unreadable) return;
     try {
       deps.grantsChanged?.();
     } catch {
