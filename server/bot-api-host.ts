@@ -66,6 +66,8 @@ export interface BotApiHostDeps {
   hooksBaseUrl(): string;
   /** Why this person may not change the bot's API; null when they may. */
   manageRefusal(auth: RequestAuth, botId: string): string | null;
+  /** Whether the person who made this bot's key may still manage the bot; asked on every call, so a lost level counts at once. Absent: yes. */
+  minterMay?(botId: string, mintedBy: string): boolean;
   /** The same claim a webhook delivery makes on arrival (wakes, moves, maintenance). */
   claimRequest?(): () => void;
   /** Settings → Activity on a Team Cloud. */
@@ -234,7 +236,8 @@ export function createBotApiHost(deps: BotApiHostDeps) {
         json(res, 403, { error: "The Bot API is off for this bot" });
         return true;
       }
-      if (!manager.authorize(botId, bearerSecret(req))) {
+      const minted = manager.minter(botId);
+      if (!manager.authorize(botId, bearerSecret(req)) || (minted !== undefined && deps.minterMay?.(botId, minted) === false)) {
         manager.recordRefused(botId, 401, "Invalid key");
         json(res, 401, { error: "Invalid key" });
         return true;

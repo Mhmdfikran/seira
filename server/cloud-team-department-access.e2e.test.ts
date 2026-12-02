@@ -265,10 +265,18 @@ describe("a limited member's turns, files and keys", () => {
     steps: [{ arguments: { bot_ids: [target], message: `${key}: please help`, reason: "Ada asked" }, ...(expectError ? { expectError: true } : {}) }],
   });
   const fallback = (key: string) => ({ key, repeat: true, match: [""], reply: "Noted." });
-  /** The text around every mention of one conversation in a person's inbox, whatever shape the inbox takes. */
+  /** The inbox lines that name one conversation as their origin, whatever shape the inbox takes. */
   const inboxOf = async (who: string, threadId: string) => {
-    const text = JSON.stringify((await as(who, "GET", "/api/inbox")).body);
-    return [...text.matchAll(new RegExp(threadId, "g"))].map((hit) => text.slice(Math.max(0, hit.index! - 300), hit.index! + 300)).join("|");
+    const found: unknown[] = [];
+    const walk = (value: unknown): void => {
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value && typeof value === "object") {
+        if ((value as { origin?: { threadId?: string } }).origin?.threadId === threadId) found.push(value);
+        Object.values(value).forEach(walk);
+      }
+    };
+    walk((await as(who, "GET", "/api/inbox")).body);
+    return JSON.stringify(found);
   };
   const wholeInbox = async (who: string) => JSON.stringify((await as(who, "GET", "/api/inbox")).body);
 

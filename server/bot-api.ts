@@ -187,6 +187,11 @@ export class BotApiManager {
     return true;
   }
 
+  /** Who made the key, as a person key; none when a session without a person or an older key made it. */
+  minter(botId: string): string | undefined {
+    return this.bots.find((candidate) => candidate.botId === botId)?.mintedBy;
+  }
+
   /** Constant-time: a wrong key costs the same as a right one, whatever it shares with it. */
   authorize(botId: string, key: string): boolean {
     const record = this.bots.find((candidate) => candidate.botId === botId);
