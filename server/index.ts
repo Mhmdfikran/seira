@@ -642,7 +642,7 @@ import { createStatusRoutes } from "./routes/status.ts";
 import { findAntigravityLeftovers, removeAntigravityLeftovers } from "./drivers/antigravity-temp.ts";
 import { createLiveRoutes } from "./routes/live.ts";
 import { createNotificationRoutes, notificationListedFor } from "./routes/notifications.ts";
-import { createAppUsageRoutes } from "./routes/app-usage.ts"; import { createTodayRoutes } from "./routes/today.ts"; import { createBoardRoutes } from "./routes/board.ts"; import { createBoardClosures } from "./board-closed.ts"; import { boardCloseAnswer } from "./host/board-close.ts"; import type { BoardSources } from "./board.ts"; import { createInboxRoutes } from "./routes/inbox.ts"; import { createSidebarSectionRoutes } from "./routes/sidebar-sections.ts"; import { createDepartmentFolderRoutes } from "./routes/department-folders.ts"; import { DepartmentFolders } from "./department-folders.ts"; import { createBotFolders } from "./bot-folders.ts"; import { DepartmentAccess } from "./department-access.ts"; import { createDepartmentAccessHost } from "./host/department-access-host.ts"; import { keyMakerMay } from "./host/key-maker.ts"; import { createAccessTurns, reachTokens, type Reach, type RunningTurn } from "./host/access-turns.ts"; import { createBotAudience } from "./host/bot-audience.ts"; import { createDepartmentAccessRoutes } from "./routes/department-access.ts";
+import { createAppUsageRoutes } from "./routes/app-usage.ts"; import { createTodayRoutes } from "./routes/today.ts"; import { createBoardRoutes } from "./routes/board.ts"; import { createBoardClosures } from "./board-closed.ts"; import { boardCloseAnswer } from "./host/board-close.ts"; import type { BoardSources } from "./board.ts"; import { createInboxRoutes } from "./routes/inbox.ts"; import { createSidebarSectionRoutes } from "./routes/sidebar-sections.ts"; import { createDepartmentFolderRoutes } from "./routes/department-folders.ts"; import { DepartmentFolders } from "./department-folders.ts"; import { createBotFolders } from "./bot-folders.ts"; import { DepartmentAccess } from "./department-access.ts"; import { createDepartmentAccessHost } from "./host/department-access-host.ts"; import { keyMakerMay } from "./host/key-maker.ts"; import { createAccessTurns, readersFrom, readersReach, type RunningTurn } from "./host/access-turns.ts"; import { createBotAudience } from "./host/bot-audience.ts"; import { createDepartmentAccessRoutes } from "./routes/department-access.ts";
 import { hostFileGate } from "./host-file-gate.ts";
 import { createToolTimingRoute, createUsageRoutes } from "./routes/usage.ts"; import { createPrivateRecords } from "./host/private-records.ts"; import { createPublishedApps } from "./host/published-apps.ts"; import { savedNetlifyToken } from "./host/netlify-sites.ts"; import { createIncludedHosting } from "./host/included-hosting.ts"; import { createAppPublisher } from "./host/app-publisher.ts"; import { createPublishedAppsRoutes } from "./routes/published-apps.ts";
 import { createBotMessageRoutes } from "./routes/bot-messages.ts";
@@ -981,7 +981,7 @@ const CLOUD_OWNER_KEY = CLOUD_PERSONAL ? `p_${createHash("sha256").update(`cloud
 /** Settled at boot once routines load (settleCloudHome); only `proven` feeds lending and memory. */
 let cloudEarlierOwners: Pick<CloudOwnership, "adopted" | "proven"> = { adopted: new Set(), proven: new Set() };
 /** Until it is settled, a Cloud home counts as shared. */
-let cloudHome: ReturnType<typeof settleCloudHome> | null = null; const teamHost = createCloudTeamHost({ team: CLOUD_TEAM, dataDir: DATA_DIR, store: { groupByThread: (threadId) => store.groupByThread(threadId), botByThread: (threadId) => store.botByThread(threadId), get bots() { return store.bots; } }, limitedReader: (threadId) => departmentAccess.limitedReader(threadId), readersMayRead: (threadId) => turnReadersFrom(threadId), engineHomes, box: botBox, teamFiles: (botId, threadId) => (departmentAccess.limitedReader(threadId) ? null : teamFilesHost.boxFolder(botId)), starters: threadStarters, shares: conversationShares, markers: new Set([CLOUD_NOBODY_KEY, CLOUD_OUTSIDE_KEY]), language: appLanguage,
+let cloudHome: ReturnType<typeof settleCloudHome> | null = null; const teamHost = createCloudTeamHost({ team: CLOUD_TEAM, dataDir: DATA_DIR, store: { groupByThread: (threadId) => store.groupByThread(threadId), botByThread: (threadId) => store.botByThread(threadId), get bots() { return store.bots; } }, limitedReader: (threadId) => departmentAccess.limitedReader(threadId), readersMayRead: (threadId) => readersFrom(threadId, departmentAccess.limitedReadersOf(threadId), (email) => visibleTo({ kind: "member", email })), engineHomes, box: botBox, teamFiles: (botId, threadId) => (departmentAccess.limitedReader(threadId) ? null : teamFilesHost.boxFolder(botId)), starters: threadStarters, shares: conversationShares, markers: new Set([CLOUD_NOBODY_KEY, CLOUD_OUTSIDE_KEY]), language: appLanguage,
   serverProfile: { read: () => cfg.profile, clear: () => { adminActorScope.exit(() => saveConfig({ profile: { name: "", email: "", aboutMe: "", avatarUrl: "" } })); Object.assign(cfg, loadConfig()); } } }); const teamFilesHost = createTeamFilesHost({ team: CLOUD_TEAM, dataDir: DATA_DIR, bots: () => store.bots, boxOn: () => botBox.enabled(), askerOf: (threadId) => runOwners.asker(threadId)?.person ?? teamHost.ownerOf(threadId) }); const vaultReaders = createVaultReaders({ team: CLOUD_TEAM !== null, audienceOf: (threadId) => teamHost.audienceOf(threadId), personOf: actorKey, memberThread: (threadId) => !CLOUD_HOME && memberTurns.driven(threadId) });
 const teamOwners = createTeamOwners({ team: CLOUD_TEAM, dataDir: DATA_DIR, sessions, store: () => store, audienceOf: (threadId) => teamHost.audienceOf(threadId), starters: threadStarters }); const seiraOwnChat = createSeiraOwnChat({ bots: () => store.bots, starters: threadStarters, personKey: (email) => personKey({ id: "", email }), moveNotes: (from, to, person) => moveMemoryLayer(from, to, personLanguages.forLine(person)) });
 const personRooms = createPersonRooms({ reads: CLOUD_TEAM ? createRoomReads(DATA_DIR, (person) => { botOrders?.forgetPerson(person); forgetNotificationReader(person); }) : null, store: () => store, newestMessageId: (threadId) => readCursor(threadId).lastReadMessageId, publicGroupState, broadcast, shared: (threadId) => teamHost.privateTo(threadId) === null || conversationShares.readers(threadId) !== null, wireBot: (botId) => { const bot = store.bot(botId); return bot ? wireBot(bot) : null; } });
@@ -1176,7 +1176,7 @@ async function answeringCardAs(auth: RequestAuth, threadId: string, requestId: s
 }
 
 /** Running turns and engine sessions follow what the members with a grant who read a conversation may see. */
-const accessTurns = createAccessTurns({ file: CLOUD_TEAM ? join(DATA_DIR, "turn-access.json") : null, reachOf: turnReach, running: runningTurnsForAccess });
+const accessTurns = createAccessTurns({ file: CLOUD_TEAM ? join(DATA_DIR, "turn-access.json") : null, reachOf: (threadId) => readersReach(departmentAccess.limitedReadersOf(threadId), (email) => visibleTo({ kind: "member", email }), store.bots.map((bot) => bot.id), store.groups.map((group) => group.id)), running: runningTurnsForAccess });
 const botAudience = createBotAudience({ store: () => store, group: (group) => broadcast({ kind: "group", group: publicGroupState(group) }), sections: () => broadcast({ kind: "sections", sections: store.sections }), audienceChanged }); const departmentAccess = createDepartmentAccessHost({ access: new DepartmentAccess(join(DATA_DIR, "department-access.json")), sections: () => store.sections, keyOf: sectionMemoryKey, ensureKey: ensureSectionMemoryKey, elsewhere: () => HOSTED_WORKSPACE, team: CLOUD_TEAM ? { role: (email) => teamOwners.people?.list().find((one) => one.email === email.trim().toLowerCase())?.role ?? null, memberSees: (email, threadId) => visibleTo({ kind: "member", email }).thread(threadId) } : undefined, visible: (auth) => visibleTo(viewerFor(auth)), forgetVisibility: () => forgetVisibility(), closeStreams: (matches) => { audienceChanged(); for (const client of sseClients) { const email = client.sessionId ? sessions.record(client.sessionId)?.email : undefined; if (email && matches(email.toLowerCase())) client.close(); } }, bots: () => store.bots, grantsChanged: () => { if (!CLOUD_TEAM) return; const members = new Map((teamOwners.people?.list() ?? []).filter((one) => one.role === "member").map((one) => [personKey({ id: "", email: one.email }), one.email])); botApi.manager.revokeWhere((record) => { const email = record.mintedBy ? members.get(record.mintedBy) : undefined; return email !== undefined && visibleTo({ kind: "member", email }).level(record.botId) !== "edit"; }); }, record: (rows) => { const scope = adminActorScope.getStore(); if (scope && (scope.sharedAtStart || adminActivityRecording())) for (const row of rows) appendAdminAction(DATA_DIR, { ...row, actor: scope.actor }); }, setAudience: (botId, visibility) => botAudience.set(botId, visibility), announceAudiences: (botIds) => botAudience.announce(botIds) }); setAccessWalls(departmentAccess.wallBetween); teamOwners.people?.onChange((email, change) => { if (change === "left") departmentAccess.forget(email); }); const { viewerFor, threadOwner, visibleTo, forgetVisibility, threadShown, subjectVisible, hiddenRoutineTarget, roomFeedsBot, settleRoomFloor } = createVisibilityHost({ grantFor: departmentAccess.grantFor, limited: departmentAccess.limited, store: () => store, routines: () => routines,
   team: Boolean(CLOUD_TEAM), variant: () => (isDesktopShared() ? "shared" : ""), audiencesFor: (viewer) => { if (viewer.kind === "member" && isDesktopShared()) return memberAudiences(viewer.email, (threadId) => threadStarters.get(threadId)); const audiences = teamHost.audiencesFor(viewer), person = audiences?.person; return audiences && person ? { ...audiences, routineHome: teamRoutines.home, ownTask: (task) => conversationShares.forViewer(personRooms.taskForPerson(task, person), person, teamHost.personName) } : audiences && { ...audiences, routineHome: teamRoutines.home }; }, threadsReferencing }); if (CLOUD_TEAM) hideOthersSyncFolders(() => store.bots, threadShown); const notificationListed = notificationListedFor(threadShown, CLOUD_TEAM ? (auth, entry) => teamOwners.routing.notificationReaches(teamOwners.viewer(auth), entry) && conversationShares.reaches(entry, auth.kind === "session" ? personKey(auth.session) : null) : undefined, CLOUD_TEAM ? (auth) => (auth.kind === "session" ? personKey(auth.session) : null) : undefined, (auth) => { const visible = visibleTo(viewerFor(auth)); return (botId) => visible.bot(botId); }); const botAccess = createBotAccessHost({ visibleFor: (auth) => visibleTo(viewerFor(auth)), store: () => store, routines: () => routines, threadOwner, routineWriter: (id) => cloudRoutineAuthors?.writer(id) }), { levelOf } = botAccess; const accessRequests = createAccessRequests({ team: CLOUD_TEAM, store: () => store, people: () => teamOwners.people?.list() ?? [], profileName: (email) => teamHost.people.profile(personKey({ id: "", email })).name, inbox: () => teamMessages.inbox, visibleTo, levelOf, writeAccess: (bot, access) => writeAccess({ store, publicGroupState, broadcast, audienceChanged }, bot, access), record: (row, by) => appendAdminAction(DATA_DIR, { ...row, actor: { kind: "session", sessionId: "", label: by, email: by } }) });
 
@@ -4703,8 +4703,7 @@ function audienceChanged(): void {
   for (const client of sseClients) {
     if (client.viewer.kind === "member") client.close();
   }
-  // Grants (department-access-host closeStreams) and sharing both end here. A running turn whose readers may now see less
-  // stops, and its next turn starts a new engine session (host/access-turns.ts).
+  // Grants and sharing both end here: a turn whose readers now see less stops (host/access-turns.ts).
   forgetVisibility();
   void accessTurns.changed();
 }
@@ -7679,8 +7678,7 @@ async function beginTurn(
       const transcript = selection.transcript.map(({ role, text }) => ({ role, text }));
       const contextReset = selection.compacted > 0 && record?.id !== task.appliedCompactionId;
       if (contextReset) store.patchTask(bot.id, threadId, { resumeCursors: {} });
-      // The readers with a grant may now see less than at this bot's last turn here: a new engine session, so the old
-      // session's context and its kept process go (host/access-turns.ts).
+      // Readers with a grant who now see less than at this bot's last turn here get a new engine session (host/access-turns.ts).
       const accessReset = accessTurns.begin(threadId, bot.id);
       if (accessReset) store.patchTask(bot.id, threadId, { resumeCursors: {} });
       // Engines keep a session in the folder it started in, so a thread that follows its bot to the bot's working folder starts a new one there.
@@ -11320,33 +11318,12 @@ const turnVisibility = (threadId: string): VisibleSet | "open" | "closed" => {
   const viewer = turnViewer({ team: Boolean(CLOUD_TEAM), shared: sharedForWorkflows(), person });
   return viewer === "open" || viewer === "closed" ? viewer : visibleTo(viewer);
 };
-/** Whether what the members with a grant who read this turn's conversation may see all pass `test`. Where their grants cannot be read, it is false, so team material stays hidden. A team turn keeps what every one of them may see. */
-/** What the members with a grant who read `threadId` may see, for host/access-turns.ts. */
-function turnReach(threadId: string): Reach {
-  const readers = departmentAccess.limitedReadersOf(threadId);
-  if (readers === null) return null;
-  if (!readers.length) return "wide";
-  return reachTokens(readers.map((email) => visibleTo({ kind: "member", email })), store.bots.map((bot) => bot.id), store.groups.map((group) => group.id));
-}
-const ACCESS_STOP = "Who can read this conversation changed";
-/** Every turn running now, direct and in rooms, with the way to stop it. */
+/** Every turn running now, direct and in rooms, with the way to stop it (host/access-turns.ts). */
 function* runningTurnsForAccess(): Iterable<RunningTurn> {
   for (const [threadId, bot] of directTurnBots) yield { threadId, botId: bot.id, stop: () => stopThreadForPerson(bot.id, threadId) };
-  for (const [threadId, speaker] of groupSpeakers) {
-    const group = store.groupByThread(threadId);
-    if (group) yield { threadId, botId: speaker.botId, stop: () => interruptRoutineGroupGoal(group.id, threadId, { status: "stopped", detail: stoppedTurnOutcome({ reason: ACCESS_STOP, activities: [] }) }) };
-  }
+  for (const [threadId, speaker] of groupSpeakers) { const group = store.groupByThread(threadId); if (group) yield { threadId, botId: speaker.botId, stop: () => interruptRoutineGroupGoal(group.id, threadId, { status: "stopped", detail: stoppedTurnOutcome({ reason: "Who can read this conversation changed", activities: [] }) }) }; }
 }
-/** What a turn in `threadId` may read of another conversation, by the members with a grant who read `threadId`: only what
- * each of them may read too. Grants that cannot be read leave the conversation itself. Recall, Recent work and every other
- * path that uses teamHost.readableFrom go through this. */
-function turnReadersFrom(threadId: string): (other: string) => boolean {
-  const readers = departmentAccess.limitedReadersOf(threadId);
-  if (readers === null) return (other) => other === threadId;
-  if (!readers.length) return () => true;
-  const sets = readers.map((email) => visibleTo({ kind: "member", email }));
-  return (other) => other === threadId || sets.every((visible) => visible.thread(other));
-}
+/** Whether what the members with a grant who read this turn's conversation may see all pass `test`. Where their grants cannot be read, it is false, so team material stays hidden. A team turn keeps what every one of them may see. */
 const turnReadersPass = (threadId: string, test: (visible: VisibleSet) => boolean): boolean => { const readers = departmentAccess.limitedReadersOf(threadId); return readers !== null && readers.every((email) => test(visibleTo({ kind: "member", email }))); };
 /** The team notes a turn may use: those whose conversation, or for a deleted one whose bot, every limited reader of the turn's conversation may see. */
 const teamNoteShownInTurn = (threadId: string) => (entry: { source: { botId: string; threadId: string } }): boolean => turnReadersPass(threadId, (visible) => visible.thread(entry.source.threadId) || (!threadOwner(entry.source.threadId) && visible.bot(entry.source.botId)));
