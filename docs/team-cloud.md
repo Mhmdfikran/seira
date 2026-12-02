@@ -184,6 +184,8 @@ with the bootstrap secret in its own context (`teamRosterSignature`). The answer
 
 - **Someone removed, or whose role changed**, is signed out at that check, within about 6 minutes, even without the Admin's
   `member-left` (which ends their sessions at once). A role in the answer never upgrades a session: the old role's ends.
+  The team directory (`team-people.json`) takes each role in the answer, and the Bot API keys of an address the answer
+  names as not in the team stop at once.
 - **A session in use** ends no sooner than an hour after its last use while the Admin keeps finding its person in the team
   (`vouchMember`: a phone's `memberCheckedAt`, anyone else's `vouchedAt`), so a browser or a phone stays signed in with no
   desktop.
@@ -911,10 +913,18 @@ admins only. A member with no entry sees the whole team, as before.
   bot's engine files never reach another bot's turns (`botHome`; rooms keep one home for every bot in them). The bot
   names no other bot, room or team todo hidden from one of those readers, `post_to_room` answers a hidden room as one
   that does not exist, and team memory and `session_search` leave out notes that came from a conversation or bot hidden
-  from one of them. Sign-ins and app connections follow the bot as an admin set them up; a choice does not split them.
-- **Later changes.** A Bot API key that a limited member made works only while they can edit that bot, so a narrower
-  choice stops it at once. The server checks the maker of every key at each call: a key whose maker it cannot name, or
-  who left the team, answers as a wrong key. If the choices cannot be read, keys are kept as they are. A "shared with you" notice, a line about a shared conversation and an answer to a bot's
+  from one of them. Recall, message reads, automatic recall and Recent work leave out each conversation that one of
+  them cannot read (`readableFrom`). Sign-ins and app connections follow the bot as an admin set them up; a choice does
+  not split them.
+- **Later changes.** When a change of choices or sharing narrows what the limited readers of a conversation may see,
+  a turn running there stops, and its next turn starts a new engine session and process, so neither keeps what they
+  can no longer see. The last reach of each conversation and bot is in `turn-access.json` (mode 0600), so a restart
+  does not forget it (`server/host/access-turns.ts`). A Bot API key that a limited member made works only while they
+  can edit that bot, so a narrower choice stops it at once. The server checks the maker of every key at each call
+  against the team directory, which holds only what the Admin said (`server/host/key-maker.ts`): a maker it does not
+  name, who left the team, or whose directory cannot be read, answers as a wrong key, and the role there decides. The
+  Admin's roster check keeps each role current and switches off the keys of an address it says is not in the team. If
+  the choices cannot be read, keys are kept as they are. A "shared with you" notice, a line about a shared conversation and an answer to a bot's
   question reach a limited member only for bots they still see. A file opens for them only when every conversation that
   uses it shows for them. Routines they wrote keep running, as when someone leaves.
 - **Relayed messages.** A message another app relays for a limited member needs Can chat on that bot in their choices
