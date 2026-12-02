@@ -29,6 +29,9 @@ export interface CloudTeamHostDeps {
   serverProfile?: { read(): ServerProfile | undefined; clear(): void };
   /** True when a limited member can read the conversation: its engines then get a home for each bot. */
   limitedReader?: (threadId: string) => boolean;
+  /** What every member with a grant who reads `threadId` may also read (host/department-access-host.ts). A turn there
+   * reads another conversation only when each of them may. */
+  readersMayRead?: (threadId: string) => (other: string) => boolean;
   /** Started on a team: each audience's engines get their own home (server/engine-homes). */
   engineHomes?: Pick<EngineHomes, "start">;
   /** Given the audience rule on a team, for every box (server/host/team-box-scope.ts). */
@@ -127,11 +130,12 @@ export function createCloudTeamHost(deps: CloudTeamHostDeps) {
       people.write(person, planned.next);
       return planned.count;
     },
-    /** Whether a turn in `threadId` may read `other` (the read rule). Off a team: everything, as before. */
+    /** Whether a turn in `threadId` may read `other` (the read rule), and every member with a grant who reads `threadId`
+     * may read `other` too. Off a team: everything, as before. */
     readableFrom(threadId: string): (other: string) => boolean {
       if (!team) return () => true;
-      const turn = audienceOf(threadId);
-      return (other) => mayRead(audienceOf(other), turn);
+      const turn = audienceOf(threadId), readers = deps.readersMayRead?.(threadId);
+      return (other) => mayRead(audienceOf(other), turn) && (readers === undefined || readers(other));
     },
     /** The team's notes, read-only, for a turn that writes elsewhere (a room's or a member's layer), and that the box
      * keeps the team's folder read-only for it, so a refused write there is never a surprise. */

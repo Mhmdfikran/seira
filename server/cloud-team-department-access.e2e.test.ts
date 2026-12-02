@@ -2,7 +2,7 @@
 // a grant) and Bob. Each test sets the grant it needs, tries the routes as Ada, and checks that Olive and Alex still see
 // everything. The engine is the synthetic Claude CLI.
 import { randomBytes } from "node:crypto";
-import { rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { launchCloudSendFixture, type CloudSendFixture, type CloudTeamFixture } from "../scripts/testing/cloud-send-fixture.ts";
@@ -317,6 +317,7 @@ describe("a limited member's turns, files and keys", () => {
         handOff("A-CRANE", "HAND-TO-CRANE", "Ops Crane", true), handOff("A-ZEBRA", "HAND-TO-ZEBRA", "Finance Zebra", true),
         handOff("A-HERON", "HAND-TO-HERON", "Sales Heron", false), fallback("A-ANY"),
       ] },
+      [zebra.id]: { script: [fallback("Z-ANY")] },
     }));
   }, hostTimeout(120_000));
 
@@ -493,6 +494,121 @@ describe("a limited member's turns, files and keys", () => {
       for (const todo of added.body.todos as Array<{ id: string }>) await as("olive", "DELETE", `/api/todos/${todo.id}`);
     }
   }, hostTimeout(120_000));
+
+  /** Adds one-time entries to a bot's script, before the entries it has. */
+  const extend = (botId: string, entries: unknown[]) => {
+    const current = JSON.parse(readFileSync(plan(), "utf8")) as Record<string, { script?: unknown[] }>;
+    current[botId] = { ...current[botId], script: [...entries, ...(current[botId]?.script ?? [])] };
+    writeFileSync(plan(), JSON.stringify(current));
+  };
+  /** What every scripted call of one tool in a turn answered, in order. */
+  const answers = (key: string, tool: string) => (keyed(key)?.evidence ?? []).filter((entry) => entry.step?.tool === tool)
+    .map((entry) => (entry.response?.result?.content ?? []).map((part) => part.text).join("\n") + JSON.stringify(entry.response?.error ?? ""));
+  const turnText = (key: string) => { const one = keyed(key) as (Turn & { system?: string; prompt?: unknown }) | undefined; return `${one?.system ?? ""}\n${JSON.stringify(one?.prompt ?? "")}`; };
+  const pidOf = (key: string) => (keyed(key) as (Turn & { pid?: number }) | undefined)?.pid;
+
+  it("AC-41: keeps a room Ada cannot see out of recall, Recent work and message reads in a conversation she reads", async () => {
+    await grantAda();
+    const mixed = ((await as("olive", "GET", "/api/bots?messages=0")).body.groups as Array<{ id: string; threadId: string }>).find((group) => group.id === mixedRoom)!;
+    // Otter answers in the room, so the room is in Otter's Recent work.
+    const posted = await as("olive", "POST", `/api/groups/${mixedRoom}/messages`, { text: "Sales Otter, quartz harbor 7741 is the vendor code", threadId: mixed.threadId });
+    expect(posted.status, JSON.stringify(posted.body)).toBe(202);
+    const otterSpoke = async () => (await lines("olive", mixed.threadId) as Array<Line & { from?: { botId?: string } }>).some((line) => line.role === "bot" && line.from?.botId === otter.id);
+    await expect.poll(otterSpoke, { timeout: 60_000 }).toBe(true);
+    await expect.poll(idle, { timeout: 60_000 }).toBe(true);
+    const secret = (await lines("olive", mixed.threadId)).find((line) => line.text?.includes("7741"))!;
+    const recall = (key: string, match: string, hidden: boolean) => call(key, match, [
+      { tool: "session_search", arguments: { query: "quartz harbor", scope: "conversations" } },
+      { tool: "session_search", arguments: { thread_id: mixed.threadId, message_id: secret.id }, ...(hidden ? { expectError: true } : {}) },
+    ]);
+    extend(otter.id, [recall("O-RECALL", "SHARED-RECALL", true), recall("O-RECALL-OLIVE", "OLIVE-RECALL", false)]);
+    // Olive's own turn: a member's turn takes no recall, so this shows the rule of the conversation, not of the sender.
+    await say("olive", otter, "SHARED-RECALL quartz harbor vendor", otter.threadId);
+    await ran("O-RECALL");
+    const [search, read] = answers("O-RECALL", "session_search");
+    expect(search, search).not.toContain("7741");
+    expect(read, read).not.toContain("7741");
+    const shared = turnText("O-RECALL");
+    expect(shared, "auto recall").not.toContain("7741");
+    expect(shared, "Recent work").not.toContain("Sales and money");
+    // The same turn in a conversation only Olive reads finds the room on every path.
+    await say("olive", otter, "OLIVE-RECALL quartz harbor vendor", await oliveChat());
+    await ran("O-RECALL-OLIVE");
+    const [oliveSearch, oliveRead] = answers("O-RECALL-OLIVE", "session_search");
+    expect(oliveSearch, oliveSearch).toContain("7741");
+    expect(oliveRead, oliveRead).toContain("7741");
+    const olives = turnText("O-RECALL-OLIVE");
+    expect(olives, "auto recall").toContain("7741");
+    expect(olives, "Recent work").toContain("Sales and money");
+  }, hostTimeout(180_000));
+
+  it("AC-42: starts a new engine process for the next turn once a grant narrows what the readers may see", async () => {
+    await grantAda();
+    extend(otter.id, [call("O-WARM-1", "WARM-ONE", []), call("O-WARM-2", "WARM-TWO", []), call("O-WARM-3", "WARM-THREE", [])]);
+    await say("olive", otter, "WARM-ONE", otter.threadId);
+    await ran("O-WARM-1");
+    await say("olive", otter, "WARM-TWO", otter.threadId);
+    await ran("O-WARM-2");
+    expect(pidOf("O-WARM-2"), "a warm process carries the next turn").toBe(pidOf("O-WARM-1"));
+    await grantAda({ departments: [{ name: "Sales", level: "chat" }], bots: [] });
+    await say("olive", otter, "WARM-THREE", otter.threadId);
+    await ran("O-WARM-3");
+    expect(pidOf("O-WARM-3"), "a new process after Ada lost Ops Crane").not.toBe(pidOf("O-WARM-2"));
+  }, hostTimeout(180_000));
+
+  it("AC-43: stops a running turn when a grant change narrows what the readers of its conversation may see", async () => {
+    await grantAda();
+    const ready = join(team.home, "hold.ready"), gate = join(team.home, "hold.gate");
+    rmSync(ready, { force: true }); rmSync(gate, { force: true });
+    extend(otter.id, [{ key: "O-HOLD", match: ["HOLD-FOR-GRANT"], reply: "O-HOLD finished", steps: [], readyFile: ready, gateFile: gate }]);
+    try {
+      await say("olive", otter, "HOLD-FOR-GRANT", otter.threadId);
+      await expect.poll(() => existsSync(ready), { timeout: 60_000 }).toBe(true);
+      await grantAda({ departments: [{ name: "Sales", level: "chat" }], bots: [] });
+      await expect.poll(idle, { timeout: 30_000 }).toBe(true);
+      writeFileSync(gate, "go");
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      expect((await lines("olive", otter.threadId)).some((line) => line.text?.includes("O-HOLD finished"))).toBe(false);
+    } finally {
+      writeFileSync(gate, "go");
+    }
+  }, hostTimeout(180_000));
+
+  it("AC-44: gives a turn no team notes, rooms or todos while the grant file cannot be read", async () => {
+    await grantAda();
+    const note = await as("olive", "POST", "/api/team-memory?section=Sales", { kind: "term", name: "Harbor code", detail: "TEAMNOTE-5150 is the harbor price list" });
+    expect(note.status, JSON.stringify(note.body)).toBe(201);
+    const entry = (note.body.entries as Array<{ id: string; detail: string; revision: string }>).find((one) => one.detail.includes("TEAMNOTE-5150"))!;
+    expect(note.body.loadedIds, "the note is in the bots' instructions").toContain(entry.id);
+    const later = { kind: "at", at: Date.now() + 86_400_000 };
+    const added = await as("olive", "POST", "/api/todos", { todos: [{ title: "Heron harbor sweep", botId: heron.id, start: later }] });
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    const context = (key: string, match: string) => call(key, match, [{ tool: "list_rooms", arguments: {} }, { tool: "todo_list", arguments: {} }]);
+    extend(otter.id, [context("O-CTX-OPEN", "CTX-OPEN"), context("O-CTX-LOCKED", "CTX-LOCKED")]);
+    const file = join(team.home, ".seira", "department-access.json");
+    try {
+      await say("olive", otter, "CTX-OPEN", await oliveChat());
+      await ran("O-CTX-OPEN");
+      expect(turnText("O-CTX-OPEN")).toContain("TEAMNOTE-5150");
+      expect(answer("O-CTX-OPEN", "list_rooms").text).toContain("Sales desk");
+      expect(answer("O-CTX-OPEN", "todo_list").text).toContain("Heron harbor sweep");
+      writeFileSync(file, "{ not json");
+      await team.relaunch();
+      await say("olive", otter, "CTX-LOCKED", await oliveChat());
+      await ran("O-CTX-LOCKED");
+      expect(turnText("O-CTX-LOCKED")).not.toContain("TEAMNOTE-5150");
+      const rooms = answer("O-CTX-LOCKED", "list_rooms").text;
+      expect(rooms, rooms).not.toContain("Sales desk");
+      expect(rooms, rooms).not.toContain("Sales and money");
+      expect(answer("O-CTX-LOCKED", "todo_list").text).not.toContain("Heron harbor sweep");
+    } finally {
+      rmSync(file, { force: true });
+      await team.relaunch();
+      await grantAda();
+      for (const todo of added.body.todos as Array<{ id: string }>) await as("olive", "DELETE", `/api/todos/${todo.id}`);
+      await as("olive", "DELETE", `/api/team-memory/${entry.id}?section=Sales&revision=${encodeURIComponent(entry.revision)}`);
+    }
+  }, hostTimeout(240_000));
 
   // Last: Bob leaves the team here.
   it("AC-35: stops a Bot API key once the person who made it leaves the team", async () => {

@@ -8,7 +8,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { CloudHomeConfig } from "./cloud-home.ts";
-import { isTeamRole } from "./cloud-team.ts";
+import { isTeamRole, type TeamRole } from "./cloud-team.ts";
 import type { SessionRegistry } from "./sessions.ts";
 import { cloudSignedHeaders } from "./cloud-signed-headers.ts";
 
@@ -34,6 +34,11 @@ export interface TeamRosterOptions {
   adminOrigin: string;
   secret: string;
   sessions: Pick<SessionRegistry, "membersToVouch" | "vouchMember" | "revokeMember">;
+  /** The Admin found this member in the team at `role` just now. The team directory (team-people.ts) keeps that role, so a
+   * check that reads it (a Bot API key's maker) follows a role change. */
+  vouched?: (email: string, role: TeamRole) => void;
+  /** The Admin answered that this address is not in the team: what the person made here stops working. */
+  notInTeam?: (email: string) => void;
   fetchImpl?: typeof fetch;
   log?: (line: string) => void;
   now?: () => number;
@@ -84,8 +89,8 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
     for (const email of emails) {
       if (!Object.hasOwn(parsed.data.members, email)) continue;
       const role = parsed.data.members[email];
-      if (role === null) left += options.sessions.revokeMember(email);
-      else if (isTeamRole(role)) options.sessions.vouchMember(email, role);
+      if (role === null) { left += options.sessions.revokeMember(email); options.notInTeam?.(email); }
+      else if (isTeamRole(role)) { options.sessions.vouchMember(email, role); options.vouched?.(email, role); }
     }
     if (left) log(`team roster: ${left} session(s) ended for people no longer in the team`);
   };
@@ -114,10 +119,11 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
 let cloudTeam: TeamRoster | null = null;
 
 /** A Team Cloud only: a My Cloud is one person's, and its sessions are its owner's. */
-export function startCloudTeamRoster(input: { cloudHome: CloudHomeConfig | null; sessions: TeamRosterOptions["sessions"] }): void {
+export function startCloudTeamRoster(input: { cloudHome: CloudHomeConfig | null } & Pick<TeamRosterOptions, "sessions" | "vouched" | "notInTeam">): void {
   const { cloudHome } = input;
   if (!cloudHome?.team || cloudTeam) return;
   cloudTeam = startTeamRoster({ machineId: cloudHome.machineId, adminOrigin: cloudHome.adminOrigin, secret: cloudHome.bootstrapSecret, sessions: input.sessions,
+    ...(input.vouched ? { vouched: input.vouched } : {}), ...(input.notInTeam ? { notInTeam: input.notInTeam } : {}),
     log: (line) => console.log(`team cloud: ${line}`) });
 }
 
