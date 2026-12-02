@@ -31,7 +31,7 @@ export const HARNESS_IDLE_FRACTION = 0.85;
 /** While the person has a conversation in front of them, its engine process is kept this long past their last activity. */
 export const PRESENCE_HOLD_MS = 10 * 60_000;
 
-type CompactFn = (threadId: string, options: { instructions: string; session?: string; signal?: AbortSignal }) => Promise<IdleCompactResult>;
+type CompactFn = (threadId: string, options: { instructions: string; session?: string; signal?: AbortSignal; botId?: string }) => Promise<IdleCompactResult>;
 
 export interface WarmSummaryHostDeps {
   /** How many background engine jobs run at once, across bots (job-slots.ts). */
