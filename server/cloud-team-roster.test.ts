@@ -36,7 +36,7 @@ function phoneSession(token: string) {
 }
 
 /** The Admin as the Team Cloud meets it: checks the signature, answers each address's role from `roster`. */
-function admin(roster: Record<string, string | null>, options: { status?: number; down?: boolean } & Pick<TeamRosterOptions, "vouched" | "notInTeam" | "keyMakers"> = {}) {
+function admin(roster: Record<string, string | null>, options: { status?: number; down?: boolean } & Pick<TeamRosterOptions, "vouched" | "notInTeam" | "keyMakers"> & Partial<Pick<TeamRosterOptions, "sessions" | "log">> = {}) {
   const asked: string[][] = [];
   const fetchImpl = (async (url: string, init: RequestInit) => {
     if (options.down) throw new TypeError("fetch failed");
@@ -49,7 +49,7 @@ function admin(roster: Record<string, string | null>, options: { status?: number
     if (options.status) return Response.json({ error: "no" }, { status: options.status });
     return Response.json({ members: Object.fromEntries(emails.map((email) => [email, roster[email] ?? null])) });
   }) as unknown as typeof fetch;
-  const roster_ = startTeamRoster({ machineId: "cm-home", adminOrigin: ADMIN, secret: SECRET, sessions: registry, fetchImpl, now: () => clock,
+  const roster_ = startTeamRoster({ machineId: "cm-home", adminOrigin: ADMIN, secret: SECRET, sessions: options.sessions ?? registry, fetchImpl, now: () => clock, ...(options.log ? { log: options.log } : {}),
     ...(options.vouched ? { vouched: options.vouched } : {}), ...(options.notInTeam ? { notInTeam: options.notInTeam } : {}), ...(options.keyMakers ? { keyMakers: options.keyMakers } : {}),
     setTimer: () => ({}), clearTimer: () => {} });
   return { check: roster_.check, asked };
@@ -162,6 +162,40 @@ describe("a Team Cloud's roster check", () => {
     expect(asked.flat().filter((email) => email === ADA.email)).toHaveLength(1);
     await check();
     expect(new Set(asked.slice(1).flat().filter((email) => email !== ADA.email)), "two checks reach every maker").toEqual(new Set(many));
+  });
+
+  it("applies the Admin's word to every address when a step fails: the next step and the next address still run", async () => {
+    const vouched: string[] = [], gone: string[] = [], revoked: string[] = [], logs: string[] = [];
+    const sessions = {
+      membersToVouch: () => [ADA.email, "ben@acme.test", "cy@acme.test"],
+      vouchMember: () => { throw new Error("sessions.json not written"); },
+      revokeMember: (email: string) => { revoked.push(email); throw new Error("sessions.json not written"); },
+    };
+    const { check } = admin({ "cy@acme.test": "member" }, { sessions, log: (line) => logs.push(line),
+      notInTeam: (email) => { gone.push(email); if (email === ADA.email) throw new Error("team-people.json not written"); },
+      vouched: (email) => { vouched.push(email); } });
+    await check();
+    expect(gone).toEqual([ADA.email, "ben@acme.test"]);
+    expect(revoked, "the sessions still end after the directory fails").toEqual([ADA.email, "ben@acme.test"]);
+    expect(vouched).toEqual(["cy@acme.test"]);
+    expect(logs.filter((line) => line.includes("could not apply the Admin's answer"))).toHaveLength(4);
+  });
+
+  it("still asks about the key makers when the sessions cannot be listed, and about the sessions when the makers cannot", async () => {
+    const gone: string[] = [], logs: string[] = [];
+    const broken = { membersToVouch: () => { throw new Error("sessions.json unreadable"); }, vouchMember: () => {}, revokeMember: () => 0 };
+    const first = admin({}, { sessions: broken, log: (line) => logs.push(line), keyMakers: () => ["cy@acme.test"], notInTeam: (email) => gone.push(email) });
+    await first.check();
+    expect(first.asked).toEqual([["cy@acme.test"]]);
+    expect(gone).toEqual(["cy@acme.test"]);
+    const ada = browserSession();
+    clock += 5 * MINUTE;
+    registry.authenticate(ada);
+    const second = admin({}, { log: (line) => logs.push(line), keyMakers: () => { throw new Error("bot-api.json unreadable"); }, notInTeam: (email) => gone.push(email) });
+    await second.check();
+    expect(second.asked).toEqual([[ADA.email]]);
+    expect(registry.authenticate(ada)).toBeNull();
+    expect(logs.filter((line) => line.includes("could not list whom to ask about"))).toHaveLength(2);
   });
 
   it("checks one minute after a start, then every five minutes", () => {
