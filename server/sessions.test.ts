@@ -1229,6 +1229,65 @@ describe("a pairing code the caller chose", () => {
   });
 });
 
+describe("a session that a passkey opened", () => {
+  const open = (over: Parameters<SessionRegistry["issue"]>[0] extends infer T ? Partial<T> : never = {}) =>
+    registry.issue({ label: "Laptop", scopes: ["client"], email: "her@example.test", userId: "email:her@example.test", ...over });
+
+  it("keeps the passkey id across a clean restart and never shows it", () => {
+    registry = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    const { token, session } = open({ passkeyId: "pk-1" });
+    expect(session).not.toHaveProperty("passkeyId");
+    registry.close();
+    const reloaded = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    expect(reloaded.authenticate(token)?.passkeyId).toBe("pk-1");
+    reloaded.close();
+  });
+
+  it("revokePasskeys ends the sessions of those passkeys and no others", () => {
+    registry = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    const a = open({ passkeyId: "pk-1" });
+    const b = open({ passkeyId: "pk-1" });
+    const c = open({ passkeyId: "pk-2" });
+    const d = open();
+    expect(registry.revokePasskeys((id) => id === "pk-1")).toBe(2);
+    expect(registry.authenticate(a.token)).toBeNull();
+    expect(registry.authenticate(b.token)).toBeNull();
+    expect(registry.authenticate(c.token)).not.toBeNull();
+    expect(registry.authenticate(d.token)).not.toBeNull();
+    expect(registry.revokePasskeys((id) => id === "pk-1")).toBe(0);
+  });
+
+  it("revokePasskeys saves once and keeps every session ended when that save fails", () => {
+    registry = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    const a = open({ passkeyId: "pk-1" });
+    const b = open({ passkeyId: "pk-1" });
+    const c = open({ passkeyId: "pk-2" });
+    const ended: string[] = [];
+    registry.onSessionRevoked((id) => ended.push(id));
+    const writes = vi.spyOn(atomic, "writeFileAtomic").mockImplementation(() => { throw new Error("EIO"); });
+    expect(() => registry.revokePasskeys((id) => id === "pk-1")).toThrow("EIO");
+    expect(writes).toHaveBeenCalledTimes(1);
+    writes.mockRestore();
+    expect(ended.sort()).toEqual([a.session.id, b.session.id].sort());
+    expect(registry.authenticate(a.token)).toBeNull();
+    expect(registry.authenticate(b.token)).toBeNull();
+    expect(registry.authenticate(c.token)).not.toBeNull();
+  });
+
+  it("drops a saved record whose passkey id is not a short string", () => {
+    registry = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    const { token } = open({ passkeyId: "pk-1" });
+    registry.close();
+    const saved = JSON.parse(readFileSync(file(), "utf8"));
+    saved.sessions[0].passkeyId = "x".repeat(1401);
+    writeFileSync(file(), JSON.stringify(saved));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const reloaded = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    expect(reloaded.authenticate(token)).toBeNull();
+    reloaded.close();
+  });
+});
+
 describe("a pairing code for one person", () => {
   const ADA = "ada@example.test";
   const BOSS = "boss@example.test";

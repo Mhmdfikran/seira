@@ -88,7 +88,7 @@ import { refusalBody, refusalText, USER_ERROR, userError, userErrorFields, userE
 import { publicErrorMessage, publicErrorText, PUBLIC_ERROR_MARK, PublicError, unstatused } from "./public-error.ts";
 import { chatNotice, failedNoticeTool, noticeTool, runtimeNoticeTool } from "./chat-notices.ts";
 import type { ServerErrorBody } from "../shared/server-text.ts";
-import { createSignInAttempts, emailSignInRoute } from "./routes/email-sign-in.ts";
+import { createSignInAttempts, emailSignInRoute } from "./routes/email-sign-in.ts"; import { createPasskeyHost } from "./host/passkey-host.ts";
 import { createPersonStop } from "./host/person-stop.ts";
 import { createTurnOrder } from "./host/turn-order.ts";
 import { createQueuedNotes, createWaitWords } from "./host/wait-words.ts";
@@ -767,7 +767,7 @@ const onePassword = new OnePasswordLogins({
 if (logins.onePasswordToken()) void onePassword.refresh();
 const bitwardenVault = createBitwardenVault({ dataDir: DATA_DIR, credentials: () => logins.bitwardenCredentials() }), botLogins = new BotLogins(logins, onePassword, () => store.bots, (value) => heldSecrets.remember(value, "password"), bitwardenVault); const mcpKeys = createMcpKeys({ store: logins, linked: { fresh: () => botLogins.fresh(), byId: (id) => botLogins.linkedById(id) } });
 const SESSION_COOKIE = sessionCookieName(PORT, ENVIRONMENT_ID);
-const HOSTED_WORKSPACE = hostedWorkspaceConfigured(); const premiumPrice = createPremiumPrice({}); const peopleLimit = createPeopleLimit({ dataDir: DATA_DIR, lists: signInAllowList, sessions: () => sessions.list(), revoke: (id) => { sessions.revoke(id); }, applies: !CLOUD_HOME && !HOSTED_WORKSPACE, enterpriseUnlimited: () => entitled("people-unlimited") });
+const HOSTED_WORKSPACE = hostedWorkspaceConfigured(); const premiumPrice = createPremiumPrice({}); const passkeyHost = createPasskeyHost({ dataDir: DATA_DIR, sessions, people: () => peopleLimit, lists: signInAllowList, cookieName: SESSION_COOKIE, cloudHome: Boolean(CLOUD_HOME), allowed: () => !HOSTED_WORKSPACE && !CLOUD_HOME && CLOUD_TEAM === null, addresses: () => [...currentPhoneRoutes().endpoints.map((endpoint) => endpoint.url), shareComputerRuntime?.address()], serverName: () => cfg.computerName || environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED }).label, environment: () => environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED, emailSignIn: emailSignInOffered(), passkeySignIn: true, sharedComputers: lendingEnabled() }) }); ROUTES.push(passkeyHost.routes); const peopleLimit = createPeopleLimit({ dataDir: DATA_DIR, lists: signInAllowList, forget: (emails) => passkeyHost.store.forget(emails), passkeyOwners: () => passkeyHost.store.owners(), sessions: () => sessions.list(), revoke: (id) => { sessions.revoke(id); }, applies: !CLOUD_HOME && !HOSTED_WORKSPACE, enterpriseUnlimited: () => entitled("people-unlimited") });
 let workspaceAccess: WorkspaceAccess | null = null;
 const DESKTOP_MANAGED = process.env.SEIRA_DESKTOP_PARENT === "1";
 openSetupCode({ raw: setupCodeRaw, dataDir: DATA_DIR, sessions, host: DESKTOP_MANAGED ? "desktop" : HOSTED_WORKSPACE ? "hosted" : CLOUD_HOME ? "cloud" : "server", log: (line) => console.log(line) });
@@ -12541,7 +12541,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
     }
     // Hosted workspaces have one sign-in authority: a missing optional layer must never reactivate email/QR credential minting.
     if (HOSTED_WORKSPACE) {
-      if (method === "POST" && ["/api/auth/pair", "/api/pair", "/api/auth/pairing", "/api/auth/email/start", "/api/auth/email/verify"].includes(path)) {
+      if (method === "POST" && ["/api/auth/pair", "/api/pair", "/api/auth/pairing", "/api/auth/email/start", "/api/auth/email/verify", "/api/auth/passkey/options", "/api/auth/passkey/verify"].includes(path)) {
         return json(res, 403, { error: "Sign in through the workspace portal." });
       }
       if (workspaceAccess) {
@@ -12566,7 +12566,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
     // Two public routes come first; everything else needs the loopback owner or a paired session with the right scope.
     if (method === "GET" && !path.startsWith("/api/") && !path.startsWith("/.well-known/") && (moveFreeze.screen(path) ? (res.writeHead(302, { location: moveFreeze.screen(path)!, "cache-control": "no-store" }).end(), true) : serveStatic(res, path, STATIC_DIR))) return;
     if (method === "GET" && acceptsWireName("environmentPath", path)) {
-      return json(res, 200, environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED, emailSignIn: !HOSTED_WORKSPACE && !CLOUD_HOME && emailSignInOffered(), sharedComputers: lendingEnabled(), cloudHome: Boolean(CLOUD_HOME), cloudTeam: CLOUD_TEAM !== null, ownHome: ownHome.takesMove() }));
+      return json(res, 200, environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED, emailSignIn: !HOSTED_WORKSPACE && !CLOUD_HOME && emailSignInOffered(), passkeySignIn: passkeyHost.offered(), sharedComputers: lendingEnabled(), cloudHome: Boolean(CLOUD_HOME), cloudTeam: CLOUD_TEAM !== null, ownHome: ownHome.takesMove() }));
     }
     const domainCheck = /^\/\.well-known\/seira\/domain-check\/([a-f0-9]{64})$/.exec(path);
     if (method === "GET" && domainCheck) {
@@ -12574,8 +12574,8 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
       const challenge = customDomainVerifier.challenge(domainCheck[1]);
       return json(res, challenge ? 200 : 404, challenge ?? { error: "No active domain check." });
     }
-    if (await emailSignInRoute({ cloudHome: Boolean(CLOUD_HOME), emailSignIn, sessions, people: peopleLimit, cookieName: SESSION_COOKIE, attempts: signInAttempts, target: (r) => signInMailTarget(publicUrl(), requestOrigin(r)),
-      environment: () => environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED, emailSignIn: true, sharedComputers: lendingEnabled() }) }, req, res, path, method)) return;
+    if (await emailSignInRoute({ cloudHome: Boolean(CLOUD_HOME), emailSignIn, sessions, people: peopleLimit, cookieName: SESSION_COOKIE, passkeys: passkeyHost.store, enrollment: passkeyHost.enrollment, attempts: signInAttempts, target: (r) => signInMailTarget(publicUrl(), requestOrigin(r)),
+      environment: () => environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED, emailSignIn: true, passkeySignIn: passkeyHost.offered(), sharedComputers: lendingEnabled() }) }, req, res, path, method) || await passkeyHost.signIn(req, res, path, method)) return;
     if ((cloudSigned && await cloudSigned({ req, res, url, path, method })) || chatApps.serveFile(req, res, path, method) || await botLink.link.publicRoutes({ req, res, url, path, method })) return;
     if (method === "POST" && path === "/api/auth/pair") {
       // JSON only: a cross-site HTML form cannot send this content type without a preflight, so no unused code is planted as a session.
@@ -12601,7 +12601,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         return json(res, result.status, { ...refusalBody(result), code: result.code });
       }
       if (CLOUD_TEAM) teamHost.met(result.session);
-      const environment = environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED, emailSignIn: !CLOUD_HOME && emailSignInOffered(), sharedComputers: lendingEnabled(), cloudHome: Boolean(CLOUD_HOME), cloudTeam: CLOUD_TEAM !== null, ownHome: ownHome.takesMove() });
+      const environment = environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED, emailSignIn: !CLOUD_HOME && emailSignInOffered(), passkeySignIn: passkeyHost.offered(), sharedComputers: lendingEnabled(), cloudHome: Boolean(CLOUD_HOME), cloudTeam: CLOUD_TEAM !== null, ownHome: ownHome.takesMove() });
       if (wantsCookie) {
         const previous = browser ? sessions.authenticate(presentedSessionCookie(req.headers.cookie, SESSION_COOKIE, requestIsHttps(req))) : null;
         if (previous && previous.id !== result.session.id) sessions.revoke(previous.id);
