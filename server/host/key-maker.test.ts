@@ -140,7 +140,8 @@ describe("a key maker's authority over time, with no session", () => {
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "seira-key-maker-")); clock = NOW; });
   afterEach(() => {
     for (const name of FOLDERS) if (existsSync(join(dir, `${name}.away`))) unblock(name);
-    for (const registry of registries.splice(0)) registry.close();
+    // The newest first: an older one is a start the test treats as crashed, and its marker is gone by then.
+    for (const registry of registries.splice(0).reverse()) { try { registry.close(); } catch { /* a crashed start */ } }
     rmSync(dir, { recursive: true, force: true });
   });
 
