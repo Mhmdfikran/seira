@@ -62,7 +62,8 @@ export function keyMakerAddresses(people: readonly KeyMakerPerson[], keyOf: (ema
  * and the Admin's answer then decides.
  * A restart holds a removal too. `marker` is written at the start and removed only at a clean stop with nothing left
  * unwritten (`close`). When it is still there at the next start, or cannot be written, the saved directory and keys may
- * be older than the Admin's last word: each maker's keys are refused until the Admin names them in the team again. */
+ * be older than the Admin's last word: each maker's keys are refused until the Admin names them in the team again, and
+ * the marker stays until the Admin has answered for every maker of a key that still works. */
 export function keyMakerRoster(deps: {
   people: { seen(email: string, role: TeamRole): void; everyone(): readonly KeyMakerPerson[] } | null;
   keyOf: (email: string) => string;
@@ -105,12 +106,18 @@ export function keyMakerRoster(deps: {
     },
     keyMakers: (): string[] => [...keyMakerAddresses(deps.people?.everyone() ?? [], deps.keyOf, deps.keys.makers()), ...unwritten.values()],
     refused: (mintedBy: string): boolean => unwritten.has(mintedBy) || (confirmedOnly && !confirmed.has(mintedBy)),
-    /** At a stop: writes each removal still unwritten, and marks the stop clean only when none is left. It never throws. */
+    /** At a stop: writes each removal still unwritten, and marks the stop clean only when none is left and, after a stop that
+     * was not clean, the Admin has answered for every maker of a key that still works. It never throws. */
     close: (): void => {
       for (const email of [...unwritten.values()]) {
         try { notInTeam(email); } catch { /* still unwritten: the next start trusts only the Admin's new word */ }
       }
       if (!deps.marker || unwritten.size) return;
+      if (confirmedOnly) {
+        let open = true;
+        try { open = keyMakerAddresses(deps.people?.everyone() ?? [], deps.keyOf, deps.keys.makers()).some((email) => !confirmed.has(deps.keyOf(email))); } catch { /* unread: keep the marker */ }
+        if (open) return;
+      }
       try { unlinkSync(deps.marker); } catch { /* left in place: the next start trusts only the Admin's new word */ }
     },
   };

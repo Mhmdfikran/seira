@@ -270,6 +270,30 @@ describe("a key maker's authority over time, with no session", () => {
     expect(new BotApiManager({ file: join(dir, "keys", "bot-api.json") }).authorize("scout", scout)).toBe(false);
   });
 
+  it("keeps refusing after a start that stopped cleanly before the Admin's new word, then trusts the files it wrote", async () => {
+    const before = team({ [ALI.email]: "admin" });
+    before.people.seen(ALI.email, "admin");
+    before.people.seen(ADA.email, "member");
+    before.keys.enable("scout", keyOf(ADA.email));
+    before.keys.enable("atlas", keyOf(ALI.email));
+    for (const name of FOLDERS) block(name);
+    clock += TEAM_ROSTER_EVERY_MS;
+    await before.check();
+    for (const name of FOLDERS) unblock(name);
+    // A crash, then a start that stops cleanly before the Admin answers.
+    const second = team({ [ALI.email]: "admin" });
+    second.word.close();
+    second.sessions.close();
+    const third = team({ [ALI.email]: "admin" });
+    expect([third.may("scout", keyOf(ADA.email)), third.may("atlas", keyOf(ALI.email))]).toEqual([false, false]);
+    clock += TEAM_ROSTER_EVERY_MS;
+    await third.check();
+    expect([third.may("scout", keyOf(ADA.email)), third.may("atlas", keyOf(ALI.email))]).toEqual([false, true]);
+    third.word.close();
+    third.sessions.close();
+    expect(team({ [ALI.email]: "admin" }).may("atlas", keyOf(ALI.email)), "every maker has the Admin's word and every removal is written").toBe(true);
+  });
+
   it("trusts the saved directory and keys at once after a clean stop with nothing left to write", () => {
     const before = team({});
     before.people.seen(ALI.email, "admin");
