@@ -979,6 +979,22 @@ describe("a member's own phone on a Team Cloud", () => {
     expect(registry.revokeMember(ADA.email, "member"), "a vouch with nothing to end writes nothing").toBe(0);
   });
 
+  it("keeps a removal that is not written across a restart: a stop that could not save leaves every email sign-in ended", () => {
+    const store = join(dir, "store");
+    registry = new SessionRegistry({ file: join(store, "sessions.json"), now: () => clock });
+    const { code } = registry.openPairing({ scopes: ["client"], member: ADA, device: "computer" });
+    const paired = registry.exchange({ code, label: "Desktop", source: "a" });
+    if (!paired.ok) throw new Error(paired.error);
+    renameSync(store, `${store}.away`);
+    writeFileSync(store, "");
+    expect(() => registry.revokeMember(ADA.email)).toThrow();
+    expect(() => registry.close(), "the stop cannot save either").toThrow();
+    rmSync(store);
+    renameSync(`${store}.away`, store);
+    registry = new SessionRegistry({ file: join(store, "sessions.json"), now: () => clock });
+    expect(registry.authenticate(paired.token), "the old file still holds it, and it does not come back").toBeNull();
+  });
+
   it("never stretches a session the Admin opened itself", () => {
     const desktop = fromAdmin();
     clock += 30 * 60_000;

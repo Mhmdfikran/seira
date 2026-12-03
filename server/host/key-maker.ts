@@ -5,6 +5,8 @@
 // decide it. A maker the directory does not name, who left, whose last word from the Admin is older than
 // KEY_MAKER_WORD_MS, or whose directory cannot be read, is refused.
 
+import { existsSync, unlinkSync } from "node:fs";
+import { writeFileAtomic } from "../atomic.ts";
 import { MACHINE_MINTER } from "../bot-api-host.ts";
 import type { TeamRole } from "../cloud-team.ts";
 
@@ -24,8 +26,9 @@ export interface KeyMakerDeps {
   /** Whether this member may edit the bot now: its sharing and their grant. */
   memberEdits: (email: string, botId: string) => boolean;
   now?: () => number;
-  /** Makers the Admin said are not in the team (keyMakerRoster), refused even when the directory could not record it. */
-  removed?: (mintedBy: string) => boolean;
+  /** Makers to refuse whatever the directory says (keyMakerRoster): a removal not written yet, or, after a stop that was not
+   * clean, a maker the Admin has not named in the team since this start. */
+  refused?: (mintedBy: string) => boolean;
 }
 
 /** The check at each Bot API call: may a key that `mintedBy` made still drive `botId`? */
@@ -34,7 +37,7 @@ export function keyMakerMay(deps: KeyMakerDeps): (botId: string, mintedBy: strin
     if (!deps.team || mintedBy === MACHINE_MINTER) return true;
     if (mintedBy === undefined) return false;
     try {
-      if (deps.removed?.(mintedBy)) return false;
+      if (deps.refused?.(mintedBy)) return false;
       const person = deps.people()?.find((one) => deps.keyOf(one.email) === mintedBy);
       if (!person || person.leftAt !== undefined || (deps.now ?? Date.now)() - person.lastSeenAt > KEY_MAKER_WORD_MS) return false;
       return person.role !== "member" || deps.memberEdits(person.email, botId);
@@ -53,10 +56,13 @@ export function keyMakerAddresses(people: readonly KeyMakerPerson[], keyOf: (ema
 
 /** What the roster check (cloud-team-roster.ts) and a member-left notice tell the directory and the keys: the directory
  * keeps each role the Admin reports; an address the Admin says is not in the team is recorded as left and loses its keys;
- * and the check asks about every maker of a key that still works. A removal is held in memory first, so `removed` refuses
+ * and the check asks about every maker of a key that still works. A removal is held in memory first, so `refused` refuses
  * the maker's keys until the directory and the key file are both written. Each step runs even when the other one fails.
  * A removal that is not written stays in `keyMakers`, so the roster check asks the Admin about it again at each check,
- * and the Admin's answer then decides. */
+ * and the Admin's answer then decides.
+ * A restart holds a removal too. `marker` is written at the start and removed only at a clean stop with nothing left
+ * unwritten (`close`). When it is still there at the next start, or cannot be written, the saved directory and keys may
+ * be older than the Admin's last word: each maker's keys are refused until the Admin names them in the team again. */
 export function keyMakerRoster(deps: {
   people: { seen(email: string, role: TeamRole): void; everyone(): readonly KeyMakerPerson[] } | null;
   keyOf: (email: string) => string;
@@ -64,9 +70,18 @@ export function keyMakerRoster(deps: {
   /** False, or a throw, when the directory could not be written. */
   left: (email: string) => boolean | void;
   log?: (line: string) => void;
+  /** The file that says a stop was not clean (beside the directory). Null off a team. */
+  marker?: string | null;
 }) {
   /** The person keys the Admin said are not in the team whose removal is not written yet, with their address. */
   const unwritten = new Map<string, string>();
+  /** After a stop that was not clean: only the makers the Admin named in the team since this start keep their keys. */
+  let confirmedOnly = false;
+  const confirmed = new Set<string>();
+  if (deps.marker) {
+    confirmedOnly = existsSync(deps.marker);
+    try { writeFileAtomic(deps.marker, "The team directory is open.\n", { mode: 0o600 }); } catch { confirmedOnly = true; }
+  }
   /** Throws when the directory or the key file could not be written. */
   const notInTeam = (email: string): void => {
     const person = deps.keyOf(email);
@@ -80,6 +95,7 @@ export function keyMakerRoster(deps: {
   return {
     vouched: (email: string, role: TeamRole): void => {
       unwritten.delete(deps.keyOf(email));
+      confirmed.add(deps.keyOf(email));
       deps.people?.seen(email, role);
     },
     notInTeam,
@@ -88,6 +104,14 @@ export function keyMakerRoster(deps: {
       try { notInTeam(email); } catch (error) { deps.log?.(`team roster: a removal is not saved yet (${error instanceof Error ? error.message : String(error)})`); }
     },
     keyMakers: (): string[] => [...keyMakerAddresses(deps.people?.everyone() ?? [], deps.keyOf, deps.keys.makers()), ...unwritten.values()],
-    removed: (mintedBy: string): boolean => unwritten.has(mintedBy),
+    refused: (mintedBy: string): boolean => unwritten.has(mintedBy) || (confirmedOnly && !confirmed.has(mintedBy)),
+    /** At a stop: writes each removal still unwritten, and marks the stop clean only when none is left. It never throws. */
+    close: (): void => {
+      for (const email of [...unwritten.values()]) {
+        try { notInTeam(email); } catch { /* still unwritten: the next start trusts only the Admin's new word */ }
+      }
+      if (!deps.marker || unwritten.size) return;
+      try { unlinkSync(deps.marker); } catch { /* left in place: the next start trusts only the Admin's new word */ }
+    },
   };
 }
