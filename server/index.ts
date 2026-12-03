@@ -27,7 +27,7 @@ import { LentComputers, provenRequestPerson, SharedComputers, sharedComputerOper
 import { cloudHomeLendingRefusal, cloudHomeOwnTurnRefusal, createCloudRoutineAuthors, ownerOnlyConversation } from "./cloud-lending.ts"; import { createOwnHome, oneOwner, selfHostedPersonName } from "./own-home.ts"; import { createPlacesElsewhere } from "./places-elsewhere.ts"; import { createPlacesElsewhereRoutes } from "./routes/places-elsewhere.ts"; import { assertRoomFolder } from "./room-folder.ts"; import { cloudConnectedAppsBrokerUrl, startServerConnectedApps, stopServerConnectedApps } from "./cloud-connected-apps.ts"; import { createTeamConnectionsHost } from "./host/team-connections-host.ts"; import { createCloudLendingTurns } from "./host/cloud-lending-turns.ts"; import { createTeamConnectionRoutes } from "./routes/team-connections.ts";
 import { botMemoryFiles, createLendingMemory } from "./lending-memory.ts";
 import { SharedComputerControl } from "./shared-computer-control.ts";
-import { createMemberTurns, defaultLineName, desktopPeoplePlace, memberAudiences, memberCardRefusal, memberMemoryHits, memberPartFilter, memberRequestRefusal, memberTurnSettings, memberWrote, sharedDesktopMember, sharedSignInRow, turnIdentity } from "./shared-desktop.ts";
+import { defaultLineName, desktopPeoplePlace, memberAudiences, memberCardRefusal, memberMemoryHits, memberPartFilter, memberRequestRefusal, memberTurnSettings, memberWrote, sharedDesktopMember, sharedSignInRow, startMemberTurns, turnIdentity } from "./shared-desktop.ts";
 import { STATUS_REPLY_TIMEOUT_MS } from "./runtime/status-reply.ts"; import { createCoordinator, type ComposedTurn, type CoordinateBotsCall, type Coordinator, type HandoffOpener, type HandoffOptions, type HandoffView, type HostTurnResult } from "./coordinator.ts";
 import { queuedBehindPersonText, turnWaitedOnPerson, UnansweredApprovals } from "./waiting-on-person.ts";
 import { createPersonWaits } from "./host/person-waits.ts"; import { askToolName, createAskCards } from "./host/ask-cards.ts"; import { createQuestionRouting } from "./host/question-routing.ts"; import { workThreadFor } from "./host/work-thread.ts"; import { leaveThreadPost, postToThread, threadWaitsOn, unreadThreadPosts } from "./host/thread-posts.ts"; import { anyCardLive, closedByStop, resumableCards as cardsWaitedOn } from "./host/resumable-cards.ts"; import { createMcpChat } from "./host/mcp-chat.ts"; import { isCardOwnerLive, isMcpSignInCard } from "./host/mcp-sign-in-cards.ts"; import { createConnectCardSettle } from "./host/connect-card-settle.ts";
@@ -531,7 +531,7 @@ import { applyPendingWorkspaceRestore, readLastWorkspaceRestore, type WorkspaceR
 import { mentionsGoalTag } from "../electron/legacy-names.mjs";
 import { repairLegacyHomePaths, repairMovedWorkspacePaths } from "./moved-paths-repair.ts";
 import { createCustomDomainVerifier, customDomainIpv4, normalizeCustomDomain } from "./custom-domain.ts";
-import { allowedScopes, createEmailSignIn, parseAllowList, seiraMailOffered } from "./account-signin.ts";
+import { allowedScopes, createEmailSignIn, parseAllowList, seiraMailOffered } from "./account-signin.ts"; import { personOpening, personScopesSnapshot } from "./person-pairing.ts";
 import { desktopShared } from "./share-computer.ts";
 import { createShareComputer, type ShareComputer } from "./share-computer-runtime.ts";
 import { createShareComputerRoutes } from "./routes/share-computer.ts";
@@ -701,7 +701,7 @@ const sessions = new SessionRegistry({
     const membership = signInAllowList();
     return (email) => allowedScopes(email, membership);
   },
-  portalMembership: hostedWorkspaceConfiguration()?.portalMembership === true, recheckMs: 1_000,
+  personScopesSnapshot: personScopesSnapshot(signInAllowList), portalMembership: hostedWorkspaceConfiguration()?.portalMembership === true, recheckMs: 1_000,
 }); onConfigSaved(() => sessions.membershipChanged());
 const deviceLinks = new DeviceLinks(); const sharedComputers = new SharedComputers(id => sessions.isLive(id), new LentComputers(join(DATA_DIR, "lent-computers.json")), deviceLinks, lentCopies); sharedComputers.wokeAt = () => cloudPowerNow()?.sleptUntil() ?? null; let startedFromSleep = false;
 // A Cloud home's secrets come over the launcher's pipe, never this process's environment.
@@ -1046,13 +1046,14 @@ function cloudGuestOpened(threadId: string): boolean {
 }
 
 const guestDrivenTurns = new Map<string, string>();
-const memberTurns = createMemberTurns({
+const memberTurns = startMemberTurns({
   shared: isDesktopShared,
   starter: (threadId) => threadStarters.get(threadId),
   admins: () => new Set([
     ...sessions.list().filter((session) => session.scopes.includes("admin")).map((session) => personKey(session)),
     ...signInAllowList().admins.filter((entry) => !entry.startsWith("@")).map((email) => personKey({ id: "", email })),
   ]),
+  file: join(DATA_DIR, "shared-member-threads.json"), desktop: DESKTOP_MANAGED, sharedBefore: cfg.shareComputer !== undefined, starters: threadStarters,
 });
 
 
@@ -1421,7 +1422,7 @@ function adminAuditRows(
   }
   if (plan.pairing) {
     const pairing = sessions.openPairings().find((candidate) => candidate.id === reply.id);
-    if (pairing) rows.push({ category: "session", action: "pairing.create", target: { kind: "pairing", name: pairing.label }, after: { label: pairing.label, scopes: pairing.scopes } });
+    if (pairing) rows.push({ category: "session", action: "pairing.create", target: { kind: "pairing", name: pairing.label }, after: { label: pairing.label, scopes: pairing.scopes, ...(pairing.person ? { person: pairing.person } : {}) } });
   }
   if (plan.engineAction) rows.push({ category: "engine", action: `engine.${plan.engineAction.action}`, target: { kind: "engine", id: plan.engineAction.id } });
   const roomBody = plan.roomId ? parsedBodyOf(req) : undefined;
@@ -9298,7 +9299,7 @@ const webhooks = new WebhookManager({
     if (!forceNew && trigger.resultsThreadId && store.taskByThread(trigger.botId, trigger.resultsThreadId)) return trigger.resultsThreadId;
     return store.createTask(trigger.botId, "Updates", false)?.threadId;
   }, ...createWebhookRoomPost({ store, cfg, roomTalks }) });
-const webhookRequests = new WebhookRequestService({ store, webhooks, botName: (botId) => store.bot(botId)?.name ?? "the bot" }); const botApi = createBotApiHost({ store, manager: botApiManager, actsAsOwner: { available: botApiAsOwnerAvailable, refusal: (auth) => !botApiAsOwnerAvailable() ? "A key can act as the owner only on a server one person uses (no members and at most one admin, named by address), not on a team's Cloud or a shared or hosted workspace." : (sharedWorkspaceFullAccessEnabled() ? auth.scopes.includes("admin") : ownHome.owner(auth) || (CLOUD_PERSONAL && cloudOwnerSession(auth)) || (auth.kind === "loopback" && auth.trust !== "service" && auth.scopes.includes("admin") && !CLOUD_HOME)) ? null : "Only this server's owner can let a key act as them." }, startTurn, threadBusy, canStart: canAdmitDirectTurn, canConfine: (botId) => registry.get(store.bot(botId)?.modelSelection.instanceId ?? "")?.adapter.capabilities.guestTurns === "confined", discard: (botId, threadId) => { store.deleteTask(botId, threadId); }, included: () => !cloudPlanTier.starter(), opened: (threadId) => { if (CLOUD_OWNER_KEY) threadStarters.set(threadId, CLOUD_OWNER_KEY); }, hooksBaseUrl: () => webhookIngressStatus().baseUrl, minterMay: keyMakerMay({ team: Boolean(CLOUD_TEAM), people: () => teamOwners.people?.everyone() ?? null, keyOf: (email) => personKey({ id: "", email }), memberEdits: (email, botId) => visibleTo({ kind: "member", email }).level(botId) === "edit", removed: (mintedBy) => keyMakerWord.removed(mintedBy) }), manageRefusal: (auth, botId) => auth.scopes.includes("admin") || (CLOUD_TEAM && levelOf(auth, botId) === "edit") ? null : refusalFor(store.bot(botId)?.name ?? "this bot", "edit").error, claimRequest: () => { cloudPower?.arrived("/hooks", {}); moveFreeze.assertTurns(); return workspaceMaintenance.request(); }, record: (auth, row) => appendAdminAction(DATA_DIR, { ...row, actor: decisionActorFor(auth) }) }); const keyMakerWord = keyMakerRoster({ people: teamOwners.people, keyOf: (email) => personKey({ id: "", email }), keys: botApi.manager, left: (email) => teamOwners.left(email), log: (line) => console.warn(`team cloud: ${line}`) });
+const webhookRequests = new WebhookRequestService({ store, webhooks, botName: (botId) => store.bot(botId)?.name ?? "the bot" }); const botApi = createBotApiHost({ store, manager: botApiManager, actsAsOwner: { available: botApiAsOwnerAvailable, refusal: (auth) => !botApiAsOwnerAvailable() ? "A key can act as the owner only on a server one person uses (no members and at most one admin, named by address), not on a team's Cloud or a shared or hosted workspace." : (sharedWorkspaceFullAccessEnabled() ? auth.scopes.includes("admin") : ownHome.owner(auth) || (CLOUD_PERSONAL && cloudOwnerSession(auth)) || (auth.kind === "loopback" && auth.trust !== "service" && auth.scopes.includes("admin") && !CLOUD_HOME)) ? null : "Only this server's owner can let a key act as them." }, startTurn, threadBusy, canStart: canAdmitDirectTurn, canConfine: (botId) => registry.get(store.bot(botId)?.modelSelection.instanceId ?? "")?.adapter.capabilities.guestTurns === "confined", discard: (botId, threadId) => { store.deleteTask(botId, threadId); }, included: () => !cloudPlanTier.starter(), opened: (threadId) => { if (CLOUD_OWNER_KEY) threadStarters.set(threadId, CLOUD_OWNER_KEY); }, hooksBaseUrl: () => webhookIngressStatus().baseUrl, minterMay: keyMakerMay({ team: Boolean(CLOUD_TEAM), people: () => teamOwners.people?.everyone() ?? null, keyOf: (email) => personKey({ id: "", email }), memberEdits: (email, botId) => visibleTo({ kind: "member", email }).level(botId) === "edit", refused: (mintedBy) => keyMakerWord.refused(mintedBy) }), manageRefusal: (auth, botId) => auth.scopes.includes("admin") || (CLOUD_TEAM && levelOf(auth, botId) === "edit") ? null : refusalFor(store.bot(botId)?.name ?? "this bot", "edit").error, claimRequest: () => { cloudPower?.arrived("/hooks", {}); moveFreeze.assertTurns(); return workspaceMaintenance.request(); }, record: (auth, row) => appendAdminAction(DATA_DIR, { ...row, actor: decisionActorFor(auth) }) }); const keyMakerWord = keyMakerRoster({ people: teamOwners.people, keyOf: (email) => personKey({ id: "", email }), keys: botApi.manager, left: (email) => teamOwners.left(email), log: (line) => console.warn(`team cloud: ${line}`), marker: CLOUD_TEAM ? join(DATA_DIR, "team-people.json.open") : null });
 const appTriggers = createAppTriggerHost({ store, webhooks, workflowName: (id) => workflows?.get(id)?.name, workflowCopy: (workflowId) => workflows?.copyFor(workflowId) ?? null, workflowGate: (auth, body, current) => startLinkRefusal(body, current, auth, workflows, visibleTo(viewerFor(auth)), botAccess), webhookBase: () => webhookIngressStatus().baseUrl, routines: () => routines!, botState: unattendedDispatchState, timeZone: routineTimeZone, emit: broadcast, connectionMode: () => composio.connectionMode(cfg),
   access: composio.brokerAccess, connectedApps: () => composio.connectedServices(cfg), shown: (auth, trigger) => startVisible(trigger, visibleTo(viewerFor(auth)), workflowBotsOf), attemptShown: (auth, attempt, trigger) => startAttemptVisible(attempt, trigger, visibleTo(viewerFor(auth)), runById),
   audit: (row) => appendDecision(DATA_DIR, { ...row, decision: "auto-approved", source: "routine" }) });
@@ -12730,9 +12731,10 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
       }
       const requested = pairingRequest(body);
       if ("error" in requested) return json(res, 400, requested);
+      const asked = personOpening(requested, { lists: signInAllowList(), signedIn: (email) => sessions.hasLiveSession(email), unavailable: CLOUD_HOME !== null || hostedWorkspaceConfiguration()?.portalMembership === true }); if (!asked.ok) return json(res, asked.status, { error: asked.error, code: asked.code });
       let opened: ReturnType<typeof sessions.openPairing>;
       try {
-        opened = sessions.openPairing(fromPairedDevice(req, auth) ? { ...requested, device: "phone" } : requested);
+        opened = sessions.openPairing(fromPairedDevice(req, auth) ? { ...asked.opening, device: "phone" } : asked.opening);
       } catch (error) {
         if ((error as { code?: unknown }).code === "cloud_personal") return json(res, 403, { error: (error as Error).message, code: "cloud_personal", ...userErrorFields(error) });
         throw error;
@@ -12746,7 +12748,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         id: opened.id,
         code,
         credential: opened.credential,
-        expiresAt: opened.expiresAt,
+        expiresAt: opened.expiresAt, ...(asked.opening.person ? { person: asked.opening.person } : {}),
         url: base ? serverPairingLink({ base, code, ...(several ? { endpoints: routes.endpoints } : {}) }) : null,
         inviteUrl: invite,
         serverName, ...(phoneRelay ? { relay: phoneRelay.status() } : {}), phoneSecrets: phoneSecrets.ready,
@@ -12755,7 +12757,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
           : "this server has no public address to put in a link: set SEIRA_PUBLIC_URL, or open /pair on the address you use and type the code",
       });
     }
-    if (method === "GET" && path === "/api/auth/pairing") return json(res, 200, { pairings: sessions.openPairings(), publicUrl: publicUrl(), ...(phoneRelay ? { relay: phoneRelay.status() } : {}) });
+    if (method === "GET" && path === "/api/auth/pairing") return json(res, 200, { pairings: sessions.openPairings(), personCodes: CLOUD_HOME === null && hostedWorkspaceConfiguration()?.portalMembership !== true, publicUrl: publicUrl(), ...(phoneRelay ? { relay: phoneRelay.status() } : {}) });
     m = path.match(/^\/api\/auth\/pairing\/([\w-]+)$/);
     if (m && method === "DELETE") {
       const cancelled = sessions.cancelPairing(m[1]);
@@ -13716,7 +13718,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
             if (lane?.created) createdThread = lane.threadId;
             if (lane) delegatedLevel.apply(internalSender, internalCapability.threadId, internalCapability.roomHandoffId ?? generation, recipient, lane.threadId);
             if (!room) {
-              const opened = { botId: internalSender.id, name: internalSender.name, threadId: address.threadId, at: Date.now(), ...(lends ? { forOwner: true as const } : {}) }, startedFor = (created: { threadId: string }) => threadStarters.set(created.threadId, opener);
+              const opened = { botId: internalSender.id, name: internalSender.name, threadId: address.threadId, at: Date.now(), ...(lends ? { forOwner: true as const } : {}) }, startedFor = (created: { threadId: string }) => { threadStarters.set(created.threadId, opener); memberTurns.handedOn(address.threadId, created.threadId); };
               const task = continued ?? (fresh
                 ? store.createTask(target.botId, call.title ?? (call.message.replace(/\s+/g, " ").trim().slice(0, 60) || `From ${internalSender.name}`), false, call.projectId, opened, call.ownThread?.approvalMode, call.ownThread?.modelSelection, folder.cwd, startedFor)
                 : store.createTask(target.botId, `@${internalSender.name} · work`, false, undefined, { ...opened, kind: "work" }, undefined, undefined, folder.cwd, startedFor));
@@ -13735,7 +13737,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
             if (!duplicate && call.files?.length) handoffFiles.sent(node.id, { botId: internalSender.id, name: internalSender.name }, call.files);
             if (duplicate && createdThread) store.deleteTask(target.botId, createdThread);
             else if (createdThread) {
-              threadStarters.set(createdThread, opener);
+              threadStarters.set(createdThread, opener); memberTurns.handedOn(address.threadId, createdThread);
               if (fresh && !EXTERNAL) internalCapability.openedThreads += 1;
             }
             createdThread = undefined;
@@ -14043,7 +14045,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
             const result = await coordinateBots({ botIds: [from.id], message, rework: false, thread: "new", reply: "resume", consult: false, title, projectId, ownThread: inherited }), receipt = (result.body.receipts as PeerDeliveryReceipt[] | undefined)?.[0];
             return json(res, result.status === 200 ? 201 : result.status, { ...result.body, self: true, reportBack: true, title, botId: from.id, botName: from.name, threadId: receipt?.threadId, requestId: receipt?.requestId }); }
           const task = store.createTask(from.id, title, false, projectId, { botId: from.id, name: from.name, at: Date.now() }, inherited.approvalMode, inherited.modelSelection, undefined,
-            (created) => threadStarters.set(created.threadId, (CLOUD_TEAM ? teamConnections.handOnFor(internalCapability.threadId, internalCapability.generation) : null) ?? openerFrom(fromThreadId)));
+            (created) => { threadStarters.set(created.threadId, (CLOUD_TEAM ? teamConnections.handOnFor(internalCapability.threadId, internalCapability.generation) : null) ?? openerFrom(fromThreadId)); memberTurns.handedOn(fromThreadId, created.threadId); });
           if (!task) return json(res, 500, { error: "couldn't create that thread" });
           internalCapability.openedThreads += 1;
           const chip: Omit<Message, "id" | "at"> = {
@@ -15361,6 +15363,7 @@ const gracefulShutdown = createGracefulShutdown({
     const finish = (exitCode: number) => {
       if (finished) return;
       finished = true;
+      keyMakerWord.close();
       try { sessions.close(); }
       catch {
         // An uncleared marker makes saved sessions require sign-in next boot: never label failed persistence a clean shutdown.

@@ -193,7 +193,11 @@ at a time in turn. The answer is each address's role now, or null.
   removal stays in force in memory and each check asks the Admin about that address again until all three are written.
   The Admin's new answer decides, so a person it adds back keeps their new sessions. Each step and each address runs on
   its own, and a failed step is logged. `member-left` takes the same path, and a removal it cannot write waits for the
-  next check. At a start the directory takes only people it does not hold yet, and only from sessions
+  next check. A restart holds the removal too. A stop that cannot save the sessions leaves `sessions.json.open`, so the
+  next start ends every email sign-in. `team-people.json.open` is removed only at a clean stop with every removal
+  written. When it is still there at a start, or cannot be written, no person's Bot API key works until the Admin names
+  that person in the team again, and the file stays until the Admin has answered for every maker of a key that still
+  works. At a start the directory takes only people it does not hold yet, and only from sessions
   the Admin paired, so an older session never undoes a later role or a removal.
 - **A session in use** ends no sooner than an hour after its last use while the Admin keeps finding its person in the team
   (`vouchMember`: a phone's `memberCheckedAt`, anyone else's `vouchedAt`), so a browser or a phone stays signed in with no
