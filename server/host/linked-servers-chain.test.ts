@@ -252,6 +252,8 @@ describe("work from a linked server", () => {
 
     expect(capFor("writer-chat", "full")).toBe("full");
     expect(capFor(work("writer").threadId, "full")).toBe("ask");
+    expect(head.made.link.drives("writer-chat")).toBe(false);
+    expect(head.made.link.drives(work("writer").threadId)).toBe(true);
     head.setCap(toBranch.inviterLink, "edits");
     expect((["ask", "edits", "auto", "full", "custom"] as const).map((mode) => capFor(work("writer").threadId, mode))).toEqual(["ask", "edits", "edits", "edits", "edits"]);
 

@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { launchVerificationServer, runControlSeira } from "../scripts/control-seira.ts";
+import { OUTSIDE_REFUSAL } from "./host/outside-fence.ts";
 import { decodeInvite, encodeInvite } from "./host/linked-servers-store.ts";
 import { hostTimeout } from "./testing/host-timeout.ts";
 import { readHandoffs } from "./testing/handoff-rows.ts";
@@ -34,7 +35,7 @@ function place(fixture: Fixture) {
     url, dataDir, api, call,
     cli: (...args: string[]) => runControlSeira([...args, "--url", url]) as Promise<Json>,
     plan(botId: string, ...turns: unknown[]) { (plans[botId] ??= { turns: [] }).turns.push(...turns); writeFileSync(planPath, JSON.stringify(plans)); },
-    providerTurns: (): Array<{ botId: string; permissionMode?: string; approval?: { behavior: string } }> => readJsonLines(`${planPath}.evidence.jsonl`),
+    providerTurns: (): Array<{ botId: string; permissionMode?: string; approval?: { behavior: string }; evidence?: Array<{ step?: { tool?: string }; response?: unknown }> }> => readJsonLines(`${planPath}.evidence.jsonl`),
     messages: async (threadId: string) => (await api("GET", `/api/threads/${threadId}/messages?limit=100`)).messages as Message[],
     links: async () => (await api("GET", "/api/linked-servers")).servers as LinkRow[],
     /** Approval cards that wait for an answer in any conversation of this bot. */
@@ -147,6 +148,25 @@ describe("a guest link between two servers", () => {
     expect((await branch.cli("wait", "--bot", writer.id, "--task", writer.activeTaskId, "--timeout", "30")).status).toBe("settled");
     expect(head.providerTurns().filter((turn) => turn.botId === atlas.id).at(-1)?.approval?.behavior).toBe("allow");
     expect(await branch.openApprovals(writer.id)).toEqual([]);
+  }, hostTimeout(120_000));
+
+  it("refuses a routine, a trigger and a todo from a turn that runs work of the link", async () => {
+    const lasting = async () => ({ routines: ((await head.api("GET", "/api/routines")).routines as unknown[]).length, todos: JSON.stringify(await head.api("GET", "/api/todos")) });
+    const before = await lasting();
+    head.plan(atlas.id, { steps: [
+      { tool: "trigger", arguments: { action: "create", when: "schedule", name: "Kept", instructions: "Write one line.", schedule: { type: "interval", every_minutes: 60 } } },
+      { tool: "todo_add", arguments: { todos: [{ title: "Check the fixture", assigneeBotId: atlas.id }] } },
+    ], reply: "Atlas tried." });
+    branch.plan(writer.id,
+      { steps: [{ tool: "coordinate_bots", arguments: { bot_ids: [atlasAddress], request_key: "lasting", message: "Set up an hourly check and a todo." } }], reply: "Asked Atlas." },
+      { reply: "Atlas tried." });
+    await branch.cli("send", "--bot", writer.id, "--task", writer.activeTaskId, "--text", "Ask Atlas to set up an hourly check.");
+    await expect.poll(() => head.providerTurns().filter((turn) => turn.botId === atlas.id).at(-1)?.evidence?.length ?? 0, { timeout: 30_000 }).toBe(2);
+    const answers = head.providerTurns().filter((turn) => turn.botId === atlas.id).at(-1)!.evidence!.map((item) => JSON.stringify(item.response));
+    expect(answers).toHaveLength(2);
+    for (const answer of answers) expect(answer).toContain(OUTSIDE_REFUSAL.slice(0, 40));
+    expect((await branch.cli("wait", "--bot", writer.id, "--task", writer.activeTaskId, "--timeout", "30")).status).toBe("settled");
+    expect(await lasting()).toEqual(before);
   }, hostTimeout(120_000));
 
   it("keeps the link's credential to the link's own paths", async () => {

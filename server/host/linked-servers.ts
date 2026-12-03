@@ -31,6 +31,8 @@
 //   its error texts never reach an error, a log line or an activity row here.
 // - Work a linked server started here goes to no bot of another server, and its turns run at no more than that link's
 //   cap: the lowest cap when the work of several links meets in one thread.
+// - Work a linked server started here sets up no routine, trigger, workflow start or todo. Such work would run later
+//   in a conversation of its own, past the link's cap and after the link ends.
 // - When a link ends (an admin removes it, the other server ends it or refuses its credential), all work its peer
 //   started here stops, also what bots here took on from that work. Work that still runs keeps the rules above, also
 //   after a restart: an ended link stays in the record, with its cap, while such work is open.
@@ -41,8 +43,6 @@
 // - When the frames each side has for the other both pass ADMIT.outbox, that link carries no more work. Only a peer
 //   that does not take what it is sent can make that happen.
 // - A sender that fails too many tries is refused, also when it shares its address with a linked server.
-// - A bot at work for a linked server can create a routine. The rule against handing that work on to another server
-//   does not see the work that routine starts later.
 import type { LookupAddress } from "node:dns";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -384,6 +384,14 @@ export function createLinkedServers(deps: LinkedServersDeps) {
       ...endedLinks().filter((one) => one.key === key).map((one) => one.cap)];
   }
 
+  function capsIn(threadId: string): Set<ApprovalCap> {
+    const caps = new Set<ApprovalCap>();
+    if (instances.size === 0 && endedLinks().length === 0) return caps;
+    for (const entry of instances.values()) if (entry.link.openedThread(threadId)) caps.add(capOf(entry));
+    for (const node of deps.coordinator().inThread(threadId, { open: true })) for (const cap of startersOf(node.rootId)) caps.add(cap);
+    return caps;
+  }
+
   function chained(node: Pick<HandoffView, "parentId" | "botId" | "rootId">): string | undefined {
     return node.parentId && isLinkedId(node.botId) && startersOf(node.rootId).length > 0 ? CHAINED : undefined;
   }
@@ -657,12 +665,11 @@ export function createLinkedServers(deps: LinkedServersDeps) {
     /** The approval mode of a turn in this thread: no more than the cap of each link whose work runs in it, or that
      * opened it. */
     capFor(threadId: string, mode: ApprovalMode): ApprovalMode {
-      if (instances.size === 0 && endedLinks().length === 0) return mode;
-      const caps = new Set<ApprovalCap>();
-      for (const entry of instances.values()) if (entry.link.openedThread(threadId)) caps.add(capOf(entry));
-      for (const node of deps.coordinator().inThread(threadId, { open: true })) for (const cap of startersOf(node.rootId)) caps.add(cap);
-      return [...caps].reduce(capMode, mode);
+      return [...capsIn(threadId)].reduce(capMode, mode);
     },
+
+    /** Whether a link opened this thread or the work of a link runs in it. */
+    drives: (threadId: string): boolean => capsIn(threadId).size > 0,
 
     start(): void {
       for (const entry of instances.values()) {

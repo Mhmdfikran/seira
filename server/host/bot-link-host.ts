@@ -168,6 +168,7 @@ export function createBotLinkHost(deps: BotLinkHostDeps) {
     /** Requests before sign-in that only a linked server or an A2A agent makes. False: not one of them. */
     publicRoutes: (ctx: GuestRequest): Promise<boolean> => linked.serve(ctx),
     capFor: (threadId: string, mode: ApprovalMode): ApprovalMode => linked.capFor(threadId, mode),
+    drives: (threadId: string): boolean => linked.drives(threadId),
   };
 
   return {

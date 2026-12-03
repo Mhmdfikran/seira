@@ -13174,6 +13174,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
           });
         return json(res, 200, { bots: [...bots, ...botLink.link.agents()] });
       }
+      if (method === "POST" && (path === "/api/internal/todos" || path.startsWith("/api/internal/todos/")) && botLink.link.drives(internalCapability.threadId)) return json(res, 403, { error: OUTSIDE_REFUSAL });
       if (await dispatchRoutes([createInternalTodoRoutes({ host: todosRuntime.host, from: internalSender, fromThreadId: internalCapability.threadId,
         // A todo from work that came in from outside is outside work too, as a routine it proposes is (writer CLOUD_OUTSIDE_KEY).
         person: () => {
@@ -13289,6 +13290,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         const hiddenTrigger = teamRoutines.hiddenTrigger(request, fromThreadId); if (hiddenTrigger) return json(res, 404, { error: hiddenTrigger });
         // A desktop never confines a routine run, so a member's turn changes no routine or trigger.
         if (!CLOUD_HOME && cloudGuestDriven(fromThreadId)) return json(res, 403, { error: serverLine(conversationLanguage(fromThreadId), "server.sharedDesktop.automationRefusal") });
+        if (botLink.link.drives(fromThreadId)) return json(res, 403, { error: OUTSIDE_REFUSAL });
         const namedStart = request.kind === "app" ? request.operation.triggerId : request.kind === "webhook" ? request.operation.webhookId : undefined;
         const heldStart = namedStart ? (request.kind === "app" ? appTriggers.manager.get(namedStart) : webhooks.list().find((webhook) => webhook.id === namedStart)) : undefined;
         if (heldStart && !startShownInTurn(heldStart, fromThreadId)) return json(res, 404, { error: NO_SUCH_TRIGGER });
