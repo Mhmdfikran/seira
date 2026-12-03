@@ -56,7 +56,7 @@ describe("rhythm view", () => {
     expect(weekdayNames("en-US")).toEqual(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
     const row = Array.from({ length: 24 }, (_, hour) => (hour === 9 ? 0.8 : 0.1));
     expect(plain(dayLabel("Mon", row, "en-US"))).toBe("Mon: most active around 9 AM");
-    expect(dayLabel("Tue", new Array(24).fill(0), "en-US")).toBe("Tue: no use yet");
+    expect(dayLabel("Tue", Array.from({ length: 24 }, () => 0), "en-US")).toBe("Tue: no use yet");
     expect(dayLabel("Wed", undefined)).toBe("Wed: no use yet");
   });
 
