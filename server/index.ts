@@ -19,8 +19,9 @@ import { draftSummary, foldPoint } from "./compaction-summary.ts"; import { cont
 import { compactBudget, compactionReading, contextWindowFor, shouldCompact } from "./context-budget.ts";
 import { autoCompactWindow } from "./drivers/claude.ts";
 import { RoomContextTracker, roomResetNote } from "./room-context.ts";
-import { createRoomTranscript, GROUP_CONTEXT_MESSAGES, inScope, scopedMessages, type RoomScope } from "./host/room-transcript.ts";
+import { createRoomTranscript, GROUP_CONTEXT_MESSAGES, inScope, latestPersonLine, scopedMessages, type RoomScope } from "./host/room-transcript.ts";
 import { createThreadScopeResets } from "./host/thread-scope-resets.ts";
+import { rememberSpeakerThread, speakerThreadFor } from "./thread-membership.ts";
 import { createRoomSessions } from "./host/room-sessions.ts";
 import { LentComputers, provenRequestPerson, SharedComputers, sharedComputerOperation } from "./shared-computers.ts"; import { lentScreenResult } from "./lent-screen-guidance.ts"; import { DeviceLinks } from "./device-links.ts"; import { createLentMcp, isLentMcpPath } from "./lent-mcp.ts";
 import { cloudHomeLendingRefusal, cloudHomeOwnTurnRefusal, createCloudRoutineAuthors, ownerOnlyConversation } from "./cloud-lending.ts"; import { createOwnHome, oneOwner, selfHostedPersonName } from "./own-home.ts"; import { createPlacesElsewhere } from "./places-elsewhere.ts"; import { createPlacesElsewhereRoutes } from "./routes/places-elsewhere.ts"; import { assertRoomFolder } from "./room-folder.ts"; import { cloudConnectedAppsBrokerUrl, startServerConnectedApps, stopServerConnectedApps } from "./cloud-connected-apps.ts"; import { createTeamConnectionsHost } from "./host/team-connections-host.ts"; import { createCloudLendingTurns } from "./host/cloud-lending-turns.ts"; import { createTeamConnectionRoutes } from "./routes/team-connections.ts";
@@ -3554,6 +3555,9 @@ type GroupTurnOperation = {
   line?: RoomRoundLine;
   /** The person's room line this run answers (its member turns, mentions included, act for whoever wrote it), or the handed-on work it does. */
   requestMessageId?: string; handedFor?: HandedRun; /** Whether a person's own line started this run, or the work handed on to it traces to one (usage-caps.ts). */ personStarted?: boolean; /** A coordinated run that already started carries on: no usage cap refuses it. */ continuesRun?: boolean;
+  /** The thread of the line that started this run, decided once there; unset for the room itself. A run that a server prompt
+   * starts (a goal step, a handoff, a bot's mention) has none, so its context and its replies stay in the room. */
+  threadRootId?: string;
   goalRun?: LiveGoalRun; /** What the person pointed at in a member's page; taken once by the page's bot (takeRoomPick). */ pick?: RoomPick;
 };
 
@@ -6253,7 +6257,7 @@ bus.subscribe((event: RuntimeEvent) => {
     const routed = group && m.role === "bot" && m.kind === "text" ? routedRoomReplies.get(event.threadId) : undefined;
     const routedBy = routed && speaker && routed.botId === speaker.botId ? routed.routedBy : undefined;
     if (routedBy) routedRoomReplies.delete(event.threadId);
-    const message = store.appendMessage(event.threadId, group && m.role === "bot" ? { ...m, from: speaker, ...(routedBy ? { routedBy } : {}) }
+    const message = store.appendMessage(event.threadId, group && m.role === "bot" ? { ...m, from: speaker, ...(routedBy ? { routedBy } : {}), ...speakerThreadFor(speaker, m.kind) }
       : proven ? { ...m, requestMessageId: owner.messageId } : m);
     return message;
   };
@@ -9550,12 +9554,11 @@ async function runClaimedGroupMemberTurn(
   if (instance.adapter.capabilities.hooks === true && hooksEnabled()) {
     integrations.hooks = hooksIntegration(bot.id, threadId, internalGeneration);
   }
-  const latestUser = [...store.activePath(threadId)].reverse().find(
-    (message) => message.role === "user" && message.kind === "text" && message.text,
-  );
   const usesNativeImageInput = instance.adapter.capabilities.nativeImageInput === true;
-  // What the turn answers: one thread of the room, or the room. Everything that joins the prompt stays in this scope.
-  const turnScope = { threadRootId: latestUser?.threadRootId };
+  // What the turn answers: one thread of the room, or the room. The run's first line decides it once (operation.threadRootId);
+  // the transcript, the inputs next to it and the bot's own lines all use this value, and so does the latest person line.
+  const turnScope = { threadRootId: operation?.threadRootId };
+  const latestUser = latestPersonLine(store.activePath(threadId), turnScope);
   // A drained burst runs as one turn: recover its lines by queueId, not position.
   const burstIds = new Set(operation?.queuedQueueIds ?? []);
   const burstOverrides: Array<{ messageId: string; text: string }> = [];
@@ -9723,6 +9726,7 @@ async function runClaimedGroupMemberTurn(
   // Claim cleanup ownership before browser preparation can yield; the finally releases exactly this setup, never a newer turn.
   roomSpeaker = { botId: bot.id, name: bot.name, color: bot.color, since: Date.now() };
   groupSpeakers.set(threadId, roomSpeaker);
+  rememberSpeakerThread(roomSpeaker, turnScope.threadRootId);
   store.patchGroup(readyGroup.id, { busyBotId: bot.id });
   orchestration?.onClaimed?.();
   if (orchestration?.coordination) {
@@ -10686,6 +10690,8 @@ function startGroupTurn(
   // Only a person's own chat line; cloudHomeLendingRefusal still proves it is the owner's.
   operation.personStarted = message.role === "user" && !message.via && (!options.trigger || options.trigger.kind === "user" || options.trigger.kind === "owner");
   if (!goalCoordinator && operation.personStarted) operation.requestMessageId = message.id;
+  // The thread of the line that starts the run, or of the last line of a drained burst (the one the turn answers).
+  if (!goalCoordinator && message.role === "user") operation.threadRootId = message.threadRootId;
   const routing = autoRoute
     ? decideRoomResponder(decider, roomRoutingInput(group.name, text, routableMembers, historyBeforeSend, userNameFor(group.threadId), options.sender), {
         signal: operation.cancellation.signal,
