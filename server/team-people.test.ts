@@ -21,12 +21,12 @@ describe("the people a Team Cloud bot can report to", () => {
     writeFileSync(folder, "");
     clock = 2_000;
     expect(people.left("bob@acme.test"), "not written").toBe(false);
-    expect(people.gone("bob@acme.test")).toBe(true);
+    expect([people.gone("bob@acme.test"), people.written()]).toEqual([true, false]);
     rmSync(folder);
     renameSync(`${folder}.away`, folder);
     expect(createTeamPeople(folder).gone("bob@acme.test"), "the file does not say so yet").toBe(false);
     clock = 3_000;
-    expect(people.left("bob@acme.test")).toBe(true);
+    expect([people.left("bob@acme.test"), people.written()]).toEqual([true, true]);
     const reread = createTeamPeople(folder).everyone().find((person) => person.email === "bob@acme.test");
     expect(reread?.leftAt, "written, at the time they left").toBe(2_000);
   });

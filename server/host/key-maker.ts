@@ -5,7 +5,8 @@
 // decide it. A maker the directory does not name, who left, whose last word from the Admin is older than
 // KEY_MAKER_WORD_MS, or whose directory cannot be read, is refused.
 
-import { existsSync, unlinkSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, unlinkSync } from "node:fs";
+import { dirname } from "node:path";
 import { writeFileAtomic } from "../atomic.ts";
 import { MACHINE_MINTER } from "../bot-api-host.ts";
 import type { TeamRole } from "../cloud-team.ts";
@@ -60,14 +61,16 @@ export function keyMakerAddresses(people: readonly KeyMakerPerson[], keyOf: (ema
  * the maker's keys until the directory and the key file are both written. Each step runs even when the other one fails.
  * A removal that is not written stays in `keyMakers`, so the roster check asks the Admin about it again at each check,
  * and the Admin's answer then decides.
- * A restart holds a removal too. `marker` is written at the start and removed only at a clean stop with nothing left
- * unwritten (`close`). When it is still there at the next start, or cannot be written, the saved directory and keys may
- * be older than the Admin's last word: each maker's keys are refused until the Admin names them in the team again, and
- * the marker stays until the Admin has answered for every maker of a key that still works. */
+ * A restart holds a removal too. `marker` (the guard) is written at the start, and no person's key works until it is on
+ * disk: each roster check tries again. It is removed only at a clean stop when the directory and the key file hold every
+ * change, every removal included (`close`). When it is still there at the next start, or cannot be written, the saved
+ * directory and keys may be older than the Admin's last word: each maker's keys are refused until the Admin names them in
+ * the team again, and the guard stays until the Admin has answered for every maker of a key that still works. */
 export function keyMakerRoster(deps: {
-  people: { seen(email: string, role: TeamRole): void; everyone(): readonly KeyMakerPerson[] } | null;
+  /** `written` writes what is not saved yet, and is true when the file holds everything. */
+  people: { seen(email: string, role: TeamRole): void; everyone(): readonly KeyMakerPerson[]; written?(): boolean } | null;
   keyOf: (email: string) => string;
-  keys: { makers(): Iterable<string>; revokeMintedBy(person: string): unknown };
+  keys: { makers(): Iterable<string>; revokeMintedBy(person: string): unknown; written?(): boolean };
   /** False, or a throw, when the directory could not be written. */
   left: (email: string) => boolean | void;
   log?: (line: string) => void;
@@ -77,12 +80,23 @@ export function keyMakerRoster(deps: {
   /** The person keys the Admin said are not in the team whose removal is not written yet, with their address. */
   const unwritten = new Map<string, string>();
   /** After a stop that was not clean: only the makers the Admin named in the team since this start keep their keys. */
-  let confirmedOnly = false;
   const confirmed = new Set<string>();
-  if (deps.marker) {
-    confirmedOnly = existsSync(deps.marker);
-    try { writeFileAtomic(deps.marker, "The team directory is open.\n", { mode: 0o600 }); } catch { confirmedOnly = true; }
-  }
+  const marker = deps.marker ?? null;
+  let confirmedOnly = marker !== null && existsSync(marker), guarded = marker === null;
+  /** Puts the guard on disk, synced with its folder. True once it is there. */
+  const guard = (): boolean => {
+    if (guarded || marker === null) return true;
+    try {
+      writeFileAtomic(marker, "The team directory is open.\n", { mode: 0o600 });
+      syncFolder(dirname(marker));
+      guarded = true;
+    } catch {
+      // A start that cannot tell trusts only the Admin's new word, and only once the guard is written.
+      confirmedOnly = true;
+    }
+    return guarded;
+  };
+  guard();
   /** Throws when the directory or the key file could not be written. */
   const notInTeam = (email: string): void => {
     const person = deps.keyOf(email);
@@ -104,22 +118,37 @@ export function keyMakerRoster(deps: {
     leave: (email: string): void => {
       try { notInTeam(email); } catch (error) { deps.log?.(`team roster: a removal is not saved yet (${error instanceof Error ? error.message : String(error)})`); }
     },
-    keyMakers: (): string[] => [...keyMakerAddresses(deps.people?.everyone() ?? [], deps.keyOf, deps.keys.makers()), ...unwritten.values()],
-    refused: (mintedBy: string): boolean => unwritten.has(mintedBy) || (confirmedOnly && !confirmed.has(mintedBy)),
-    /** At a stop: writes each removal still unwritten, and marks the stop clean only when none is left and, after a stop that
-     * was not clean, the Admin has answered for every maker of a key that still works. It never throws. */
+    keyMakers: (): string[] => {
+      guard();
+      return [...keyMakerAddresses(deps.people?.everyone() ?? [], deps.keyOf, deps.keys.makers()), ...unwritten.values()];
+    },
+    refused: (mintedBy: string): boolean => !guarded || unwritten.has(mintedBy) || (confirmedOnly && !confirmed.has(mintedBy)),
+    /** At a stop: writes each removal and change still unwritten, and marks the stop clean only when the directory and the key
+     * file hold everything and, after a stop that was not clean, the Admin has answered for every maker of a key that still
+     * works. It never throws. */
     close: (): void => {
       // Deleting the current entry while iterating a Map is safe.
       for (const email of unwritten.values()) {
         try { notInTeam(email); } catch { /* still unwritten: the next start trusts only the Admin's new word */ }
       }
-      if (!deps.marker || unwritten.size) return;
+      if (marker === null || !guarded || unwritten.size) return;
+      try { if (deps.people?.written?.() === false || deps.keys.written?.() === false) return; } catch { return; }
       if (confirmedOnly) {
         let open = true;
         try { open = keyMakerAddresses(deps.people?.everyone() ?? [], deps.keyOf, deps.keys.makers()).some((email) => !confirmed.has(deps.keyOf(email))); } catch { /* unread: keep the marker */ }
         if (open) return;
       }
-      try { unlinkSync(deps.marker); } catch { /* left in place: the next start trusts only the Admin's new word */ }
+      try {
+        unlinkSync(marker);
+        syncFolder(dirname(marker));
+      } catch { /* left in place: the next start trusts only the Admin's new word */ }
     },
   };
+}
+
+/** Makes a rename or a removal in `folder` survive a power loss. Windows has no folder fsync, so nothing is claimed there. */
+function syncFolder(folder: string): void {
+  if (process.platform === "win32") return;
+  const fd = openSync(folder, "r");
+  try { fsyncSync(fd); } finally { closeSync(fd); }
 }
