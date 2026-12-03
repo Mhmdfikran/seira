@@ -5,6 +5,7 @@ import type { ServerResponse } from "node:http";
 import { z } from "zod";
 import { END_REASON_TEXT, MEETING_PLATFORM_NAMES } from "../../shared/meetings.ts";
 import type { WidgetRoot } from "../../shared/widget.ts";
+import { OUTSIDE_REFUSAL } from "../host/outside-fence.ts";
 import type { OutboundHold, OutboundHoldBot } from "../outbound-hold.ts";
 import type { json } from "../harness/http.ts";
 import { recordsText } from "../records-block.ts";
@@ -38,6 +39,8 @@ export interface MeetingRouteDeps {
   /** The notes card, then the transcript file as an attachment under it. */
   postNotes(threadId: string, bot: OutboundHoldBot, card: WidgetRoot, transcriptPath: string, name: string): Promise<string | null>;
   createRoutine(botId: string, threadId: string): string;
+  /** A linked server or an A2A link has work in this conversation. */
+  linkWork(threadId: string): boolean;
   dateLine(at: number): string;
 }
 
@@ -66,6 +69,7 @@ export function createMeetingRoutes(deps: MeetingRouteDeps) {
     switch (action) {
       case "join": {
         const input = parsed.data as z.infer<typeof schemas.join>;
+        if (input.every_calendar_meeting && deps.linkWork(ctx.threadId)) return { status: 403, error: OUTSIDE_REFUSAL };
         if (input.every_calendar_meeting) return { status: 200, text: deps.createRoutine(botId, ctx.threadId) };
         if (!input.link) return { status: 400, error: "Give the meeting link, or every_calendar_meeting: true." };
         const owner = deps.computerOwner(botId);

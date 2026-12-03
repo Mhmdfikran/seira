@@ -31,8 +31,8 @@
 //   its error texts never reach an error, a log line or an activity row here.
 // - Work a linked server started here goes to no bot of another server, and its turns run at no more than that link's
 //   cap: the lowest cap when the work of several links meets in one thread.
-// - Work a linked server started here sets up no routine, trigger, workflow start or todo. Such work would run later
-//   in a conversation of its own, past the link's cap and after the link ends.
+// - Work a linked server started here sets up no routine, trigger, workflow start, todo or meeting routine. Such
+//   work would run later in a conversation of its own, past the link's cap and after the link ends.
 // - When a link ends (an admin removes it, the other server ends it or refuses its credential), all work its peer
 //   started here stops, also what bots here took on from that work. Work that still runs keeps the rules above, also
 //   after a restart: an ended link stays in the record, with its cap, while such work is open.

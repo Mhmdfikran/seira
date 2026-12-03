@@ -92,6 +92,7 @@ export function createMeetingsHost(deps: MeetingsHostDeps, routeDeps: () => Meet
     outbound: () => routeDeps().outbound(),
     sendsFreely: (botId, threadId) => routeDeps().sendsFreely(botId, threadId),
     markOutside: (threadId) => routeDeps().markOutside(threadId),
+    linkWork: (threadId) => routeDeps().linkWork(threadId),
     meetings: () => meetings,
     computerOwner: (botId) => store.bot(botId) ? { error: MEETINGS_NEED_CLOUD_COMPUTER } : { error: "The bot is gone." },
     createRoutine(botId, threadId) {

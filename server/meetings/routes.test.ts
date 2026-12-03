@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { OutboundHoldBot } from "../outbound-hold.ts";
 import { PASS } from "../routes/table.ts";
 import type { MeetingRecord, Meetings } from "./manager.ts";
+import { OUTSIDE_REFUSAL } from "../host/outside-fence.ts";
 import { createMeetingRoutes, type MeetingRouteDeps } from "./routes.ts";
 
 const bot = { id: "b1", name: "Ada", color: "blue" } as unknown as OutboundHoldBot;
@@ -37,7 +38,7 @@ function setup(current: MeetingRecord, over: Partial<MeetingRouteDeps> = {}) {
   const routes = createMeetingRoutes({
     meetings: () => meetings, computerOwner: () => "b1", personName: () => "Milind", sendsFreely: () => false,
     outbound: () => ({ hold, beforeDispatch }), markOutside, folder: () => mkdtempSync(join(tmpdir(), "seira-meeting-folder-")), postNotes,
-    createRoutine: () => "Set up the routine.", dateLine: () => "Saturday, November 7, 2026", ...over,
+    createRoutine: () => "Set up the routine.", linkWork: () => false, dateLine: () => "Saturday, November 7, 2026", ...over,
   });
   const call = async (action: string, body: Record<string, unknown>) => {
     let out: { status: number; body: any } | undefined;
@@ -95,5 +96,13 @@ describe("meeting routes", () => {
     const none = setup(record(), { computerOwner: () => ({ error: "No cloud computer here." }) });
     expect(await none.call("join", { link: "https://meet.jit.si/x" })).toEqual({ status: 409, body: { error: "No cloud computer here." } });
     expect(await none.call("nope", {})).toBe("pass");
+  });
+
+  it("refuses the calendar routine to work of a linked server, and still joins one meeting", async () => {
+    const createRoutine = vi.fn(() => "Set up the routine.");
+    const linked = setup(record({ phase: "starting" }), { linkWork: () => true, createRoutine });
+    expect(await linked.call("join", { every_calendar_meeting: true })).toEqual({ status: 403, body: { error: OUTSIDE_REFUSAL } });
+    expect(createRoutine).not.toHaveBeenCalled();
+    expect(((await linked.call("join", { link: "https://meet.jit.si/x" })) as { status: number }).status).toBe(200);
   });
 });
