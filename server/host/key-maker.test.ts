@@ -120,7 +120,14 @@ describe("the maker of a Bot API key on a Team Cloud", () => {
       expect([unclean.refused(keyOf(ALI.email)), unclean.refused(keyOf(OLIVE.email))]).toEqual([false, true]);
       unclean.close();
       expect(existsSync(marker), "a clean stop with nothing unwritten").toBe(false);
-      expect(word(join(dir, "missing", "team-people.json.open")).refused(keyOf(ALI.email)), "the marker cannot be written").toBe(true);
+      const missing = join(dir, "missing", "team-people.json.open");
+      const unguarded = word(missing);
+      unguarded.vouched(ALI.email, "admin");
+      expect(unguarded.refused(keyOf(ALI.email)), "the Admin's word alone, with no guard on disk").toBe(true);
+      mkdirSync(join(dir, "missing"));
+      unguarded.keyMakers();
+      expect([unguarded.refused(keyOf(ALI.email)), existsSync(missing)], "the next roster check writes the guard").toEqual([false, true]);
+      expect(word(missing).refused(keyOf(ALI.email)), "a crash now leaves it in place").toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -133,7 +140,7 @@ describe("the maker of a Bot API key on a Team Cloud", () => {
 
 describe("a key maker's authority over time, with no session", () => {
   let dir = "", clock = NOW;
-  const FOLDERS = ["people", "keys", "sessions"], registries: SessionRegistry[] = [];
+  const FOLDERS = ["people", "keys", "sessions", "guard"], registries: SessionRegistry[] = [];
   /** A disk that refuses writes to one folder: the folder moves away and a plain file takes its place. */
   const block = (name: string) => { renameSync(join(dir, name), join(dir, `${name}.away`)); writeFileSync(join(dir, name), ""); };
   const unblock = (name: string) => { rmSync(join(dir, name)); renameSync(join(dir, `${name}.away`), join(dir, name)); };
@@ -147,7 +154,7 @@ describe("a key maker's authority over time, with no session", () => {
 
   /** The server's wiring with its real files: the team directory, the keys, the sessions, the roster check and the check at each call. */
   function team(roster: Record<string, string | null>) {
-    for (const name of FOLDERS) mkdirSync(join(dir, name), { recursive: true });
+    for (const name of FOLDERS) if (!existsSync(join(dir, name))) mkdirSync(join(dir, name));
     const people = createTeamPeople(join(dir, "people"), () => clock), keys = new BotApiManager({ file: join(dir, "keys", "bot-api.json"), now: () => clock });
     const sessions = new SessionRegistry({ file: join(dir, "sessions", "sessions.json"), now: () => clock });
     registries.push(sessions);
@@ -159,7 +166,7 @@ describe("a key maker's authority over time, with no session", () => {
       asked.push(emails);
       return Response.json({ members: Object.fromEntries(emails.map((email) => [email, roster[email] ?? null])) });
     }) as unknown as typeof fetch;
-    const word = keyMakerRoster({ people, keyOf, keys, left: (email) => people.left(email), marker: join(dir, "people", "team-people.json.open") });
+    const word = keyMakerRoster({ people, keyOf, keys, left: (email) => people.left(email), marker: join(dir, "guard", "team-people.json.open") });
     const check = startTeamRoster({ machineId: "cm-home", adminOrigin: "https://cloud.example.test", secret: "s".repeat(43), fetchImpl, now: () => clock, setTimer: () => ({}), clearTimer: () => {},
       sessions, vouched: word.vouched, notInTeam: word.notInTeam, keyMakers: word.keyMakers }).check;
     const may = keyMakerMay({ team: true, keyOf, people: () => people.everyone(), memberEdits: (email, botId) => email === ADA.email && botId === "scout", now: () => clock, refused: word.refused });
@@ -293,6 +300,52 @@ describe("a key maker's authority over time, with no session", () => {
     third.word.close();
     third.sessions.close();
     expect(team({ [ALI.email]: "admin" }).may("atlas", keyOf(ALI.email)), "every maker has the Admin's word and every removal is written").toBe(true);
+  });
+
+  it("restores no person's key while the guard cannot be written, across a restart too, and trusts a maker once it is", async () => {
+    const first = team({ [ALI.email]: "admin" });
+    first.people.seen(ALI.email, "admin");
+    first.keys.enable("atlas", keyOf(ALI.email));
+    first.word.close();
+    first.sessions.close();
+    block("guard");
+    const second = team({ [ALI.email]: "admin" });
+    expect(second.may("atlas", keyOf(ALI.email)), "the guard cannot be written").toBe(false);
+    clock += TEAM_ROSTER_EVERY_MS;
+    await second.check();
+    expect(second.may("atlas", keyOf(ALI.email)), "the Admin's word alone does not restore it").toBe(false);
+    // A crash, and the guard still cannot be written.
+    const third = team({ [ALI.email]: "admin" });
+    clock += TEAM_ROSTER_EVERY_MS;
+    await third.check();
+    expect(third.may("atlas", keyOf(ALI.email))).toBe(false);
+    unblock("guard");
+    clock += TEAM_ROSTER_EVERY_MS;
+    await third.check();
+    expect([third.may("atlas", keyOf(ALI.email)), existsSync(join(dir, "guard", "team-people.json.open"))], "the guard is written, and the Admin named him").toEqual([true, true]);
+    expect(team({ [ALI.email]: "admin" }).may("atlas", keyOf(ALI.email)), "a crash now: the next start waits for the Admin").toBe(false);
+  });
+
+  it("keeps the guard at a clean stop while a role change is not written, so the next start waits for the Admin", async () => {
+    const roster: Record<string, string | null> = { [ALI.email]: "admin" };
+    const before = team(roster);
+    before.people.seen(ALI.email, "admin");
+    before.keys.enable("ledger", keyOf(ALI.email));
+    roster[ALI.email] = "member";
+    block("people");
+    clock += TEAM_ROSTER_EVERY_MS;
+    await before.check();
+    expect(before.may("ledger", keyOf(ALI.email)), "a member who may not edit the bot").toBe(false);
+    before.word.close();
+    before.sessions.close();
+    unblock("people");
+    const after = team(roster);
+    expect(after.people.everyone().find((one) => one.email === ALI.email)?.role, "the saved directory still says admin").toBe("admin");
+    expect(after.may("ledger", keyOf(ALI.email)), "so the next start waits for the Admin").toBe(false);
+    clock += TEAM_ROSTER_EVERY_MS;
+    await after.check();
+    expect(after.may("ledger", keyOf(ALI.email))).toBe(false);
+    expect(createTeamPeople(join(dir, "people")).everyone().find((one) => one.email === ALI.email)?.role, "written now").toBe("member");
   });
 
   it("trusts the saved directory and keys at once after a clean stop with nothing left to write", () => {
