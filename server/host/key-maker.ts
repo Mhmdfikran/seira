@@ -109,7 +109,8 @@ export function keyMakerRoster(deps: {
     /** At a stop: writes each removal still unwritten, and marks the stop clean only when none is left and, after a stop that
      * was not clean, the Admin has answered for every maker of a key that still works. It never throws. */
     close: (): void => {
-      for (const email of [...unwritten.values()]) {
+      // Deleting the current entry while iterating a Map is safe.
+      for (const email of unwritten.values()) {
         try { notInTeam(email); } catch { /* still unwritten: the next start trusts only the Admin's new word */ }
       }
       if (!deps.marker || unwritten.size) return;
