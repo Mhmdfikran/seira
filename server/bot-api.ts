@@ -91,6 +91,8 @@ export class BotApiManager {
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   /** Saves are refused while set, so an empty state never overwrites an unreadable file. */
   private unreadable = false;
+  /** Set when the last save failed: the next revokeMintedBy writes again, even with no key left to stop. */
+  private unsaved = false;
 
   constructor(options: BotApiManagerOptions = {}) {
     this.file = options.file ?? join(DATA_DIR, "bot-api.json");
@@ -147,7 +149,15 @@ export class BotApiManager {
   /** A teammate who left takes the keys they made: whoever still holds one was given it by them. */
   revokeMintedBy(person: string): string[] {
     const gone = this.bots.filter((record) => record.mintedBy === person).map((record) => record.botId);
-    for (const botId of gone) this.disable(botId);
+    if (!gone.length) {
+      if (this.unsaved) this.save();
+      return gone;
+    }
+    this.assertWritable();
+    // Every key stops in memory first, so a save that fails still stops them all; it throws, and the next call saves again.
+    this.bots = this.bots.filter((record) => record.mintedBy !== person);
+    for (const botId of gone) this.rate.delete(botId);
+    this.save();
     return gone;
   }
 
@@ -265,7 +275,10 @@ export class BotApiManager {
   /** A caller decides how often this runs, so it never writes per call: a synchronous save would block the server. */
   private saveSoon(): void {
     if (this.saveTimer) return;
-    this.saveTimer = setTimeout(() => { this.saveTimer = null; this.save(); }, SAVE_AFTER_MS);
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      try { this.save(); } catch (error) { console.error(`bot api: could not save ${this.file}: ${error instanceof Error ? error.message : String(error)}`); }
+    }, SAVE_AFTER_MS);
     this.saveTimer.unref?.();
   }
 
@@ -283,8 +296,14 @@ export class BotApiManager {
   private save(): void {
     if (this.unreadable) return;
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
-    mkdirSync(dirname(this.file), { recursive: true });
-    writeFileAtomic(this.file, JSON.stringify({ version: 1, bots: this.bots, attempts: this.attempts }, null, 2), { mode: 0o600 });
+    try {
+      mkdirSync(dirname(this.file), { recursive: true });
+      writeFileAtomic(this.file, JSON.stringify({ version: 1, bots: this.bots, attempts: this.attempts }, null, 2), { mode: 0o600 });
+      this.unsaved = false;
+    } catch (error) {
+      this.unsaved = true;
+      throw error;
+    }
   }
 }
 

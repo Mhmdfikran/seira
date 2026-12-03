@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -237,6 +237,74 @@ describe("a Team Cloud's roster check", () => {
       clock = opened + HOUR;
       expect(registry.authenticate(browser)).toBeNull();
     }
+  });
+});
+
+describe("a removal the disk cannot write yet", () => {
+  let store = "", own: SessionRegistry | null = null;
+  /** A disk that refuses writes: the folder moves away and a plain file takes its place. */
+  const block = () => { renameSync(store, `${store}.away`); writeFileSync(store, ""); };
+  const unblock = () => { rmSync(store); renameSync(`${store}.away`, store); };
+  beforeEach(() => {
+    store = join(dir, "own");
+    mkdirSync(store);
+    own = new SessionRegistry({ file: join(store, "sessions.json"), now: () => clock });
+  });
+  afterEach(() => {
+    if (existsSync(`${store}.away`)) unblock();
+    own?.close();
+    own = null;
+  });
+  const signIn = () => {
+    const { code } = own!.openPairing({ scopes: ["client"], member: ADA, device: "computer" });
+    const paired = own!.exchange({ code, label: "Desktop", source: "a" });
+    if (!paired.ok) throw new Error(paired.error);
+    return paired.token;
+  };
+  const inFile = () => (JSON.parse(readFileSync(join(store, "sessions.json"), "utf8")) as { sessions: Array<{ email?: string }> }).sessions.filter((session) => session.email === ADA.email).length;
+
+  it("ends every session at once, asks the Admin again at each check, and writes the removal when the disk is back", async () => {
+    const desktop = signIn(), laptop = signIn();
+    const { check, asked } = admin({}, { sessions: own! });
+    block();
+    clock += 5 * MINUTE;
+    await check();
+    expect([own!.authenticate(desktop), own!.authenticate(laptop)], "both end, not only the first").toEqual([null, null]);
+    clock += 5 * MINUTE;
+    await check();
+    expect(asked, "no session is left to name Ada, so the retry asks").toEqual([[ADA.email], [ADA.email]]);
+    unblock();
+    expect(inFile(), "nothing is written yet").toBe(2);
+    clock += 5 * MINUTE;
+    await check();
+    expect(asked).toHaveLength(3);
+    expect(inFile()).toBe(0);
+    clock += 5 * MINUTE;
+    await check();
+    expect(asked, "written: nothing is left to ask about").toHaveLength(3);
+  });
+
+  it("keeps the new session of someone the Admin adds back before the removal is written", async () => {
+    const roster: Record<string, string | null> = {};
+    signIn();
+    const { check, asked } = admin(roster, { sessions: own! });
+    block();
+    clock += 5 * MINUTE;
+    await check();
+    unblock();
+    roster[ADA.email] = "member";
+    const again = signIn();
+    clock += 5 * MINUTE;
+    own!.authenticate(again);
+    await check();
+    expect(asked, "asked once, as a person with a session: the Admin's answer decides").toEqual([[ADA.email], [ADA.email]]);
+    expect(own!.authenticate(again)).not.toBeNull();
+    expect(inFile()).toBe(1);
+    clock += 5 * MINUTE;
+    own!.authenticate(again);
+    await check();
+    expect(asked).toHaveLength(3);
+    expect(own!.authenticate(again)).not.toBeNull();
   });
 });
 

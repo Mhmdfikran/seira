@@ -55,6 +55,27 @@ export function narrower(before: Reach, after: Reach): boolean {
 
 export interface RunningTurn { threadId: string; botId: string; stop(): Promise<void> | void }
 
+export interface RunningTurnsDeps {
+  /** The direct turns running now: each conversation and its bot. */
+  direct: () => Iterable<readonly [string, { id: string }]>;
+  /** The room turns running now: each room conversation and the bot that speaks in it. */
+  rooms: () => Iterable<readonly [string, { botId: string }]>;
+  roomOf: (threadId: string) => { id: string } | null | undefined;
+  stopDirect: (botId: string, threadId: string) => Promise<void> | void;
+  stopRoom: (roomId: string, threadId: string) => Promise<void> | void;
+}
+
+/** Every turn running now, direct and in rooms, with the way to stop it. A room turn whose room is gone is skipped. */
+export function runningTurns(deps: RunningTurnsDeps): () => Iterable<RunningTurn> {
+  return function* () {
+    for (const [threadId, bot] of deps.direct()) yield { threadId, botId: bot.id, stop: () => deps.stopDirect(bot.id, threadId) };
+    for (const [threadId, speaker] of deps.rooms()) {
+      const room = deps.roomOf(threadId);
+      if (room) yield { threadId, botId: speaker.botId, stop: () => deps.stopRoom(room.id, threadId) };
+    }
+  };
+}
+
 export interface AccessTurnsDeps {
   /** Where the last reach is kept. Null off a Team Cloud: nothing is checked. */
   file: string | null;
