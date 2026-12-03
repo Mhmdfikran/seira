@@ -65,6 +65,9 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
   const setTimer = options.setTimer ?? ((run, ms) => setTimeout(run, ms));
   const clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>));
   let timer: Timer | null = null, stopped = false, running: Promise<void> | null = null, makerTurn = 0;
+  /** Addresses the Admin said are not in the team whose removal is not written yet: each check asks about them again, and
+   * the Admin's answer then decides, so a person it adds back keeps their new sessions. */
+  const unwritten = new Set<string>();
 
   /** The key makers to ask about this time, besides `asked`: all of them, or the next TEAM_ROSTER_MAX in turn. */
   const makersToAsk = (asked: readonly string[]): string[] => {
@@ -82,7 +85,9 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
   const ask = async (): Promise<void> => {
     const recent = listOf(() => options.sessions.membersToVouch(TEAM_ROSTER_MAX));
     if (recent.length) await askAbout(recent);
-    const makers = listOf(() => makersToAsk(recent));
+    const retry = [...unwritten].filter((email) => !recent.includes(email)).slice(0, TEAM_ROSTER_MAX);
+    if (retry.length) await askAbout(retry);
+    const makers = listOf(() => makersToAsk([...recent, ...retry]));
     if (makers.length) await askAbout(makers);
   };
 
@@ -112,14 +117,16 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
     let left = 0;
     // Each step runs on its own: one that fails (a file that cannot be written) never keeps the other steps, or the other
     // addresses, from the Admin's word.
-    const step = (run: () => void) => {
-      try { run(); } catch (error) { log(`team roster: could not apply the Admin's answer (${error instanceof Error ? error.message : String(error)})`); }
+    const step = (run: () => void): boolean => {
+      try { run(); return true; } catch (error) { log(`team roster: could not apply the Admin's answer (${error instanceof Error ? error.message : String(error)})`); return false; }
     };
     for (const email of emails) {
       if (!Object.hasOwn(parsed.data.members, email)) continue;
       const role = parsed.data.members[email];
-      if (role === null) { step(() => options.notInTeam?.(email)); step(() => { left += options.sessions.revokeMember(email); }); }
-      else if (isTeamRole(role)) { step(() => options.vouched?.(email, role)); step(() => options.sessions.vouchMember(email, role)); }
+      if (role === null) {
+        const done = [step(() => options.notInTeam?.(email)), step(() => { left += options.sessions.revokeMember(email); })];
+        if (done.every(Boolean)) unwritten.delete(email); else unwritten.add(email);
+      } else if (isTeamRole(role)) { unwritten.delete(email); step(() => options.vouched?.(email, role)); step(() => options.sessions.vouchMember(email, role)); }
     }
     if (left) log(`team roster: ${left} session(s) ended for people no longer in the team`);
   };

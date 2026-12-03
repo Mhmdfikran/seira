@@ -188,9 +188,12 @@ at a time in turn. The answer is each address's role now, or null.
   `member-left` (which ends their sessions at once). A role in the answer never upgrades a session: the old role's ends.
   The team directory (`team-people.json`) takes each role in the answer. An address the answer names as not in the team
   is recorded there as left, as `member-left` does, and its Bot API keys stop at once (`keyMakerRoster`,
-  `server/host/key-maker.ts`). The server holds the removal in memory first, so its keys stop even when the directory,
-  the key file or the sessions cannot be written. Each step and each address runs on its own, a failed step is logged,
-  and the next check asks again about a maker whose keys still work. At a start the directory takes only people it does not hold yet, and only from sessions
+  `server/host/key-maker.ts`). The server applies the removal in memory first: every session and every key of that person
+  ends at once, then each file is written once. When the directory, the key file or the sessions cannot be written, the
+  removal stays in force in memory and each check asks the Admin about that address again until all three are written.
+  The Admin's new answer decides, so a person it adds back keeps their new sessions. Each step and each address runs on
+  its own, and a failed step is logged. `member-left` takes the same path, and a removal it cannot write waits for the
+  next check. At a start the directory takes only people it does not hold yet, and only from sessions
   the Admin paired, so an older session never undoes a later role or a removal.
 - **A session in use** ends no sooner than an hour after its last use while the Admin keeps finding its person in the team
   (`vouchMember`: a phone's `memberCheckedAt`, anyone else's `vouchedAt`), so a browser or a phone stays signed in with no

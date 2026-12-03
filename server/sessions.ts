@@ -903,13 +903,18 @@ export class SessionRegistry {
 
   /** A person who left a Team Cloud: every session of theirs (app windows, phones) ends now, and no open code of theirs
    * can open another. With `keepRole` (the Admin vouched for them at that role), only those at another role end. Returns
-   * how many sessions ended. */
+   * how many sessions ended. Every session ends in memory before the one write, so a write that fails (it throws) still
+   * ends them all. A removal always writes, so a call again after such a failure saves the file. */
   revokeMember(email: string, keepRole?: TeamRole): number {
     const address = email.trim().toLowerCase();
     if (keepRole === undefined) this.noteLeft(address);
     this.pairings = this.pairings.filter((pairing) => pairing.member?.email.toLowerCase() !== address || pairing.member.role === keepRole);
     const ended = this.sessions.filter((session) => session.membershipAuthority === "team" && session.email?.toLowerCase() === address && (keepRole === undefined || session.teamRole !== keepRole));
-    for (const session of ended) this.revoke(session.id);
+    if (!ended.length && keepRole !== undefined) return 0;
+    const gone = new Set(ended.map((session) => session.id));
+    this.sessions = this.sessions.filter((session) => !gone.has(session.id));
+    for (const id of gone) this.forget(id);
+    this.persist();
     return ended.length;
   }
 

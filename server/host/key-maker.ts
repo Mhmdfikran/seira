@@ -51,34 +51,43 @@ export function keyMakerAddresses(people: readonly KeyMakerPerson[], keyOf: (ema
   return people.filter((person) => person.leftAt === undefined && keys.has(keyOf(person.email))).map((person) => person.email);
 }
 
-/** What the roster check (cloud-team-roster.ts) tells the directory and the keys: the directory keeps each role the Admin
- * reports; an address the Admin says is not in the team is recorded as left, as a member-left notice does, and loses its
- * keys; and the check asks about every maker of a key that still works. A removal is held in memory first, so `removed`
- * refuses the maker's keys even when the directory or the keys cannot be written; each later step runs even when an
- * earlier one fails, and the first failure is thrown for the roster check to log. */
+/** What the roster check (cloud-team-roster.ts) and a member-left notice tell the directory and the keys: the directory
+ * keeps each role the Admin reports; an address the Admin says is not in the team is recorded as left and loses its keys;
+ * and the check asks about every maker of a key that still works. A removal is held in memory first, so `removed` refuses
+ * the maker's keys until the directory and the key file are both written. Each step runs even when the other one fails.
+ * A removal that is not written stays in `keyMakers`, so the roster check asks the Admin about it again at each check,
+ * and the Admin's answer then decides. */
 export function keyMakerRoster(deps: {
   people: { seen(email: string, role: TeamRole): void; everyone(): readonly KeyMakerPerson[] } | null;
   keyOf: (email: string) => string;
   keys: { makers(): Iterable<string>; revokeMintedBy(person: string): unknown };
-  left: (email: string) => void;
+  /** False, or a throw, when the directory could not be written. */
+  left: (email: string) => boolean | void;
+  log?: (line: string) => void;
 }) {
-  /** The person keys the Admin said are not in the team, until it names them in the team again. */
-  const removed = new Set<string>();
+  /** The person keys the Admin said are not in the team whose removal is not written yet, with their address. */
+  const unwritten = new Map<string, string>();
+  /** Throws when the directory or the key file could not be written. */
+  const notInTeam = (email: string): void => {
+    const person = deps.keyOf(email);
+    unwritten.set(person, email);
+    let failure: unknown = null;
+    try { if (deps.left(email) === false) failure = new Error("the team directory could not be saved"); } catch (error) { failure = error; }
+    try { deps.keys.revokeMintedBy(person); } catch (error) { failure ??= error; }
+    if (failure !== null) throw failure;
+    unwritten.delete(person);
+  };
   return {
     vouched: (email: string, role: TeamRole): void => {
-      removed.delete(deps.keyOf(email));
+      unwritten.delete(deps.keyOf(email));
       deps.people?.seen(email, role);
     },
-    notInTeam: (email: string): void => {
-      const person = deps.keyOf(email);
-      removed.add(person);
-      let failure: unknown = null;
-      for (const run of [() => deps.left(email), () => { deps.keys.revokeMintedBy(person); }]) {
-        try { run(); } catch (error) { failure ??= error; }
-      }
-      if (failure !== null) throw failure;
+    notInTeam,
+    /** A member-left notice: the same removal. It never throws; a removal not written waits for the next roster check. */
+    leave: (email: string): void => {
+      try { notInTeam(email); } catch (error) { deps.log?.(`team roster: a removal is not saved yet (${error instanceof Error ? error.message : String(error)})`); }
     },
-    keyMakers: (): string[] => keyMakerAddresses(deps.people?.everyone() ?? [], deps.keyOf, deps.keys.makers()),
-    removed: (mintedBy: string): boolean => removed.has(mintedBy),
+    keyMakers: (): string[] => [...keyMakerAddresses(deps.people?.everyone() ?? [], deps.keyOf, deps.keys.makers()), ...unwritten.values()],
+    removed: (mintedBy: string): boolean => unwritten.has(mintedBy),
   };
 }

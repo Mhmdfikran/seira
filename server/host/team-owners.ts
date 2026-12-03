@@ -64,8 +64,9 @@ export function createTeamOwners(deps: TeamOwnersDeps) {
     /** Today's and Needs you's question: is this ask the session's person's? Undefined off a team. */
     asks: team ? (auth: RequestAuth, botId: string | undefined, threadId: string) => routing.asks(viewer(auth), botId, threadId) : undefined,
     /** The Admin said this member left: what reported to them goes to the Admins. */
-    left(email: string): void {
-      people?.left(email);
+    /** False when the team directory could not be written (team-people.ts). */
+    left(email: string): boolean {
+      return people?.left(email) ?? true;
     },
     /** Bots moved in before owners were recorded report to whoever moved them, unless they left. */
     backfill(moveIns: Record<string, { email?: string }>): void {
