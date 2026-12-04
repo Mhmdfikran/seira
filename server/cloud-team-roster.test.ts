@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { startTeamRoster, TEAM_ROSTER_ADMIN_PATH, TEAM_ROSTER_EVERY_MS, TEAM_ROSTER_FIRST_MS, TEAM_ROSTER_MAX, teamRosterSignature, type TeamRosterOptions } from "./cloud-team-roster.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startTeamRoster, TEAM_ROSTER_ADMIN_PATH, TEAM_ROSTER_EVERY_MS, TEAM_ROSTER_FIRST_MS, TEAM_ROSTER_MAX, TEAM_ROSTER_SOON_MS, teamRosterSignature, type TeamRosterOptions } from "./cloud-team-roster.ts";
 import { SessionRegistry } from "./sessions.ts";
 import { expectBothCloudSignedNames } from "./testing/cloud-signed-assert.ts";
 
@@ -36,7 +36,7 @@ function phoneSession(token: string) {
 }
 
 /** The Admin as the Team Cloud meets it: checks the signature, answers each address's role from `roster`. */
-function admin(roster: Record<string, string | null>, options: { status?: number; down?: boolean } & Pick<TeamRosterOptions, "vouched" | "notInTeam" | "keyMakers"> & Partial<Pick<TeamRosterOptions, "sessions" | "log">> = {}) {
+function admin(roster: Record<string, string | null>, options: { status?: number; down?: boolean; timers?: Array<{ run: () => void; ms: number }> } & Pick<TeamRosterOptions, "vouched" | "notInTeam" | "keyMakers"> & Partial<Pick<TeamRosterOptions, "sessions" | "log">> = {}) {
   const asked: string[][] = [];
   const fetchImpl = (async (url: string, init: RequestInit) => {
     if (options.down) throw new TypeError("fetch failed");
@@ -51,14 +51,36 @@ function admin(roster: Record<string, string | null>, options: { status?: number
   }) as unknown as typeof fetch;
   const roster_ = startTeamRoster({ machineId: "cm-home", adminOrigin: ADMIN, secret: SECRET, sessions: options.sessions ?? registry, fetchImpl, now: () => clock, ...(options.log ? { log: options.log } : {}),
     ...(options.vouched ? { vouched: options.vouched } : {}), ...(options.notInTeam ? { notInTeam: options.notInTeam } : {}), ...(options.keyMakers ? { keyMakers: options.keyMakers } : {}),
-    setTimer: () => ({}), clearTimer: () => {} });
-  return { check: roster_.check, asked };
+    setTimer: (run, ms) => { options.timers?.push({ run, ms }); return {}; }, clearTimer: () => {} });
+  return { check: roster_.check, soon: roster_.soon, asked };
 }
 
 describe("a Team Cloud's roster check", () => {
   it("signs as the Cloud service does", () => {
     // The same vector is pinned in the Cloud service's own tests.
     expect(teamRosterSignature(SECRET, "cm-test-home", "1792670400", "nonce-nonce-nonce-1", '{"v":1,"emails":["ada@acme.test"]}')).toBe("WvlpjOna5b6fkOkqkNZgLdv0c913uLp8ufS_2gFEI3Y");
+  });
+
+  it("asks for new sessions at most once in each TEAM_ROSTER_SOON_MS, however many sessions open one after another", async () => {
+    const timers: Array<{ run: () => void; ms: number }> = [];
+    const { soon, asked } = admin({ [ADA.email]: "member" }, { timers });
+    timers.length = 0; // the first scheduled check
+    browserSession();
+    await soon();
+    expect(asked, "the first new session asks at once").toEqual([[ADA.email]]);
+    for (let one = 0; one < 20; one += 1) {
+      clock += 100;
+      browserSession({ email: `p${one}@acme.test`, role: "member" });
+      await soon();
+    }
+    expect(asked, "no more asks inside the window").toHaveLength(1);
+    expect(timers.map((timer) => timer.ms), "one check waits for the end of the window").toEqual([TEAM_ROSTER_SOON_MS - 100]);
+    clock += TEAM_ROSTER_SOON_MS - 2_000;
+    timers[0]!.run();
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1], "it asks about every session that opened meanwhile").toHaveLength(21);
+    await soon();
+    expect([asked.length, timers.length], "and the next window starts at that check").toEqual([2, 2]);
   });
 
   it("asks again once a running check ends when a check is asked for meanwhile, so a session opened during it is asked about", async () => {

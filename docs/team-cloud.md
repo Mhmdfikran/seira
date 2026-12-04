@@ -178,8 +178,9 @@ opening the website.
 
 ### Signed in without a desktop
 
-Every 5 minutes (give or take a minute), about 10 seconds after a start, and when a new team session opens (a check
-asked for while one runs follows it), the Team Cloud asks the Admin about everyone
+Every 5 minutes (give or take a minute), about 10 seconds after a start, and soon after a new team session opens (at
+most once in 10 seconds, `TEAM_ROSTER_SOON_MS`; a check asked for while one runs follows it), the Team Cloud asks the
+Admin about everyone
 with a team session used in the last hour (`server/cloud-team-roster.ts`): `POST <Admin>/api/cloud/machines/team-member
 { v: 1, emails }`, at most 50, signed with the bootstrap secret in its own context (`teamRosterSignature`). In a second
 request it asks about each person in the team directory whose Bot API key still works, with or without a session, 50
@@ -198,7 +199,7 @@ at a time in turn. The answer is each address's role now, or null.
   next start ends every email sign-in. The saved directory and keys cannot prove that they hold the Admin's last word, so
   after every start no person's Bot API key works until the Admin names that person in the team again: in a roster
   check answer that this run asked for. The first check comes about 10 seconds after the start, and a new team session
-  asks at once. A signed pairing is no such word: the Cloud keeps used nonces only in memory, so a request that the run
+  asks within 10 seconds. A signed pairing is no such word: the Cloud keeps used nonces only in memory, so a request that the run
   before took can come again after a restart. At a start the directory
   takes only people it does not hold yet, and only from sessions the Admin paired, so an older session never undoes a
   later role or a removal.
@@ -944,9 +945,10 @@ member with a choice carries a "Limited access" mark in the list.
   can no longer see. The last reach of each conversation and bot is in `turn-access.json` (mode 0600), so a restart
   does not forget it (`server/host/access-turns.ts`). A Bot API key that a limited member made works only while they
   can edit that bot, so a narrower choice stops it at once. The server checks the maker of every key at each call
-  against the team directory, which holds only what the Admin said (`server/host/key-maker.ts`): a maker it does not
-  name, who left the team, whose last word from the Admin is more than a day old, or whose directory cannot be read,
-  answers as a wrong key, and the role there decides. The Admin's roster check asks about every maker of a key that
+  against the Admin's last roster answer about them in this run (`server/host/key-maker.ts`): its role decides, and a
+  maker with no answer, or an answer more than a day old, answers as a wrong key. A pairing and the saved team directory
+  never give a role or a newer word; the directory only refuses a maker it does not name, who left, or when it cannot
+  be read. The Admin's roster check asks about every maker of a key that
   still works, so each role stays current without a session, and an address it says is not in the team is recorded as
   left and loses its keys. After a start, each maker's keys wait for the Admin's next roster answer about them. If
   the choices cannot be read, keys are kept as they are. A "shared with you" notice, a line about a shared conversation and an answer to a bot's

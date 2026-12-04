@@ -7,10 +7,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MACHINE_MINTER } from "../bot-api-host.ts";
 import { BotApiManager } from "../bot-api.ts";
 import { cloudPairingSignature, createCloudPairing } from "../cloud-home.ts";
-import { startTeamRoster, TEAM_ROSTER_EVERY_MS } from "../cloud-team-roster.ts";
+import { startTeamRoster, TEAM_ROSTER_EVERY_MS, TEAM_ROSTER_SOON_MS } from "../cloud-team-roster.ts";
 import { SessionRegistry } from "../sessions.ts";
 import { createTeamPeople } from "../team-people.ts";
-import { KEY_MAKER_WORD_MS, keyMakerAddresses, keyMakerMay, keyMakerRoster, type KeyMakerPerson } from "./key-maker.ts";
+import { KEY_MAKER_WORD_MS, keyMakerAddresses, keyMakerMay, keyMakerRoster, type KeyMakerAnswer, type KeyMakerPerson } from "./key-maker.ts";
 
 const NOW = Date.UTC(2026, 11, 3, 9);
 const keyOf = (email: string) => `p_${email.split("@")[0]}`;
@@ -19,10 +19,12 @@ const ALI: KeyMakerPerson = { email: "ali@acme.test", role: "admin", lastSeenAt:
 const ADA: KeyMakerPerson = { email: "ada@acme.test", role: "member", lastSeenAt: NOW };
 const SECRET = "S".repeat(43), TEAM = { id: "team-1", name: "Acme" };
 
-function check(people: readonly KeyMakerPerson[] | null | (() => never), options: { team?: boolean; edits?: Record<string, string[]>; now?: number } = {}) {
+/** By default the Admin's roster answer in this run names each person in `people` at their role, at NOW. */
+function check(people: readonly KeyMakerPerson[] | null | (() => never), options: { team?: boolean; edits?: Record<string, string[]>; now?: number; answers?: Record<string, KeyMakerAnswer> } = {}) {
   const edits = options.edits ?? { "ada@acme.test": ["scout"] };
+  const answers = options.answers ?? Object.fromEntries((typeof people === "function" ? [] : people ?? []).map((one) => [keyOf(one.email), { role: one.role, at: NOW }]));
   return keyMakerMay({ team: options.team ?? true, keyOf, people: typeof people === "function" ? people : () => people,
-    memberEdits: (email, botId) => edits[email]?.includes(botId) ?? false, now: () => options.now ?? NOW });
+    memberEdits: (email, botId) => edits[email]?.includes(botId) ?? false, now: () => options.now ?? NOW, answer: (mintedBy) => answers[mintedBy] });
 }
 
 describe("the maker of a Bot API key on a Team Cloud", () => {
@@ -39,8 +41,8 @@ describe("the maker of a Bot API key on a Team Cloud", () => {
     expect(check([OLIVE, ADA])("scout", undefined)).toBe(false);
   });
 
-  it("refuses a maker the team directory does not name, even with a live session elsewhere", () => {
-    expect(check([OLIVE, ADA])("scout", "p_mallory")).toBe(false);
+  it("refuses a maker the team directory does not name, even with a roster answer", () => {
+    expect(check([OLIVE, ADA], { answers: { p_mallory: { role: "admin", at: NOW } } })("scout", "p_mallory")).toBe(false);
   });
 
   it("refuses a maker who left", () => {
@@ -58,30 +60,34 @@ describe("the maker of a Bot API key on a Team Cloud", () => {
     expect(check([ADA])("ledger", "p_ada")).toBe(false);
   });
 
-  it("follows the role the directory holds now: a demoted Admin keeps only the bots they may edit", () => {
-    const demoted = { ...ALI, role: "member" as const };
-    expect(check([demoted], { edits: {} })("ledger", "p_ali")).toBe(false);
-    expect(check([demoted], { edits: { "ali@acme.test": ["ledger"] } })("ledger", "p_ali")).toBe(true);
+  it("follows the role of the Admin's roster answer, never the directory's: a demoted Admin keeps only the bots they may edit", () => {
+    const answers = { p_ali: { role: "member" as const, at: NOW } };
+    expect(check([ALI], { edits: {}, answers })("ledger", "p_ali"), "the directory still says Admin").toBe(false);
+    expect(check([ALI], { edits: { "ali@acme.test": ["ledger"] }, answers })("ledger", "p_ali")).toBe(true);
+    expect(check([{ ...ALI, role: "member" }], { edits: {}, answers: { p_ali: { role: "admin", at: NOW } } })("ledger", "p_ali")).toBe(true);
   });
 
   it("refuses every maker when there is no directory or it cannot be read", () => {
-    expect(check(null)("scout", "p_olive")).toBe(false);
-    expect(check(() => { throw new Error("unreadable"); })("scout", "p_olive")).toBe(false);
+    const answers = { p_olive: { role: "owner" as const, at: NOW } };
+    expect(check(null, { answers })("scout", "p_olive")).toBe(false);
+    expect(check(() => { throw new Error("unreadable"); }, { answers })("scout", "p_olive")).toBe(false);
   });
 
   it("refuses when the edit check fails", () => {
-    const may = keyMakerMay({ team: true, keyOf, people: () => [ADA], memberEdits: () => { throw new Error("broken"); }, now: () => NOW });
+    const may = keyMakerMay({ team: true, keyOf, people: () => [ADA], memberEdits: () => { throw new Error("broken"); }, now: () => NOW, answer: () => ({ role: "member", at: NOW }) });
     expect(may("scout", "p_ada")).toBe(false);
   });
 
-  it("refuses a maker whose last word from the Admin is older than a day, until the Admin answers again", () => {
+  it("refuses a maker whose last roster answer is older than a day, whatever the directory says, until the Admin answers again", () => {
     expect(check([OLIVE], { now: NOW + KEY_MAKER_WORD_MS })("scout", "p_olive")).toBe(true);
     expect(check([OLIVE], { now: NOW + KEY_MAKER_WORD_MS + 1 })("scout", "p_olive")).toBe(false);
-    expect(check([{ ...OLIVE, lastSeenAt: NOW + KEY_MAKER_WORD_MS }], { now: NOW + KEY_MAKER_WORD_MS + 1 })("scout", "p_olive")).toBe(true);
+    const fresh = { ...OLIVE, lastSeenAt: NOW + KEY_MAKER_WORD_MS };
+    expect(check([fresh], { now: NOW + KEY_MAKER_WORD_MS + 1, answers: { p_olive: { role: "owner", at: NOW } } })("scout", "p_olive"), "a newer directory entry").toBe(false);
+    expect(check([OLIVE], { now: NOW + KEY_MAKER_WORD_MS + 1, answers: { p_olive: { role: "owner", at: NOW + KEY_MAKER_WORD_MS } } })("scout", "p_olive")).toBe(true);
   });
 
-  it("refuses a maker the Admin said is not in the team, while the directory still names them", () => {
-    const may = keyMakerMay({ team: true, keyOf, people: () => [OLIVE, ADA], memberEdits: () => true, now: () => NOW, refused: (mintedBy) => mintedBy === keyOf(ADA.email) });
+  it("refuses a maker with no roster answer in this run, while the directory still names them", () => {
+    const may = keyMakerMay({ team: true, keyOf, people: () => [OLIVE, ADA], memberEdits: () => true, now: () => NOW, answer: (mintedBy) => (mintedBy === keyOf(ADA.email) ? undefined : { role: "owner", at: NOW }) });
     expect(may("scout", keyOf(ADA.email))).toBe(false);
     expect(may("scout", keyOf(OLIVE.email))).toBe(true);
   });
@@ -94,31 +100,32 @@ describe("the maker of a Bot API key on a Team Cloud", () => {
       left: () => !leftFails, log: (line) => logs.push(line) });
     expect(() => word.notInTeam(ADA.email)).toThrow("the team directory could not be saved");
     expect(revoked, "the keys are still switched off after the directory fails").toEqual([keyOf(ADA.email)]);
-    expect(word.refused(keyOf(ADA.email))).toBe(true);
+    expect(!word.answer(keyOf(ADA.email))).toBe(true);
     expect(word.keyMakers(), "the roster check asks the Admin about it again").toEqual([ADA.email]);
     leftFails = false;
     word.leave(ADA.email);
     expect(logs, "a member-left notice never throws").toHaveLength(1);
-    expect(word.refused(keyOf(ADA.email))).toBe(true);
+    expect(!word.answer(keyOf(ADA.email))).toBe(true);
     revokeFails = false;
     word.notInTeam(ADA.email);
-    expect([word.refused(keyOf(ADA.email)), word.keyMakers()], "written: the directory says it now, and the Admin has not named her since").toEqual([true, []]);
+    expect([!word.answer(keyOf(ADA.email)), word.keyMakers()], "written: the directory says it now, and the Admin has not named her since").toEqual([true, []]);
     leftFails = true;
     expect(() => word.notInTeam(ALI.email)).toThrow();
     word.vouched(ALI.email, "admin");
-    expect([word.refused(keyOf(ALI.email)), word.keyMakers()], "the Admin names them in the team again").toEqual([false, []]);
+    expect([!word.answer(keyOf(ALI.email)), word.keyMakers()], "the Admin names them in the team again").toEqual([false, []]);
     expect(seen).toEqual([ALI.email]);
   });
 
   it("refuses every maker after a start until the Admin names them in the team, and again once it removes them", () => {
-    const word = keyMakerRoster({ people: { seen: () => {}, everyone: () => [] }, keyOf, keys: { makers: () => [], revokeMintedBy: () => [] }, left: () => true });
-    expect(word.refused(keyOf(ALI.email)), "the saved directory alone").toBe(true);
+    const word = keyMakerRoster({ people: { seen: () => {}, everyone: () => [] }, keyOf, keys: { makers: () => [], revokeMintedBy: () => [] }, left: () => true, now: () => NOW });
+    expect(!word.answer(keyOf(ALI.email)), "the saved directory alone").toBe(true);
     word.vouched(ALI.email, "admin");
-    expect([word.refused(keyOf(ALI.email)), word.refused(keyOf(OLIVE.email))]).toEqual([false, true]);
+    expect(word.answer(keyOf(ALI.email)), "the role and the time of the answer").toEqual({ role: "admin", at: NOW });
+    expect([!word.answer(keyOf(ALI.email)), !word.answer(keyOf(OLIVE.email))]).toEqual([false, true]);
     word.notInTeam(ALI.email);
-    expect(word.refused(keyOf(ALI.email)), "a written removal").toBe(true);
+    expect(!word.answer(keyOf(ALI.email)), "a written removal").toBe(true);
     word.close();
-    expect(word.refused(keyOf(ALI.email))).toBe(true);
+    expect(!word.answer(keyOf(ALI.email))).toBe(true);
   });
 
   it("names for the roster check each maker of a key that still works, never one who left or made no key", () => {
@@ -154,11 +161,13 @@ describe("a key maker's authority over time, with no session", () => {
       asked.push(emails);
       return Response.json({ members: Object.fromEntries(emails.map((email) => [email, roster[email] ?? null])) });
     }) as unknown as typeof fetch;
-    const word = keyMakerRoster({ people, keyOf, keys, left: (email) => people.left(email) });
+    const word = keyMakerRoster({ people, keyOf, keys, left: (email) => people.left(email), now: () => clock });
+    // As host/team-owners.ts: each team session writes its person and role into the directory.
+    sessions.onSessionIssued((session) => { if (session.membershipAuthority === "team" && session.email && session.teamRole) people.seen(session.email, session.teamRole); });
     const pairing = createCloudPairing({ secret: SECRET, sessions, team: TEAM, now: () => clock });
-    const check = startTeamRoster({ machineId: "cm-home", adminOrigin: "https://cloud.example.test", secret: "s".repeat(43), fetchImpl, now: () => clock, setTimer: () => ({}), clearTimer: () => {},
-      sessions, vouched: word.vouched, notInTeam: word.notInTeam, keyMakers: word.keyMakers }).check;
-    const may = keyMakerMay({ team: true, keyOf, people: () => people.everyone(), memberEdits: (email, botId) => email === ADA.email && botId === "scout", now: () => clock, refused: word.refused });
+    const { check, soon } = startTeamRoster({ machineId: "cm-home", adminOrigin: "https://cloud.example.test", secret: "s".repeat(43), fetchImpl, now: () => clock, setTimer: () => ({}), clearTimer: () => {},
+      sessions, vouched: word.vouched, notInTeam: word.notInTeam, keyMakers: word.keyMakers });
+    const may = keyMakerMay({ team: true, keyOf, people: () => people.everyone(), memberEdits: (email, botId) => email === ADA.email && botId === "scout", now: () => clock, answer: word.answer });
     /** A pairing request the Admin signs now for this member, kept as sent so that a test can send it again. */
     const adminSigns = (member: KeyMakerPerson) => {
       const body = Buffer.from(JSON.stringify({ team: TEAM, member: { email: member.email, role: member.role } }));
@@ -178,7 +187,7 @@ describe("a key maker's authority over time, with no session", () => {
       if (!paired.ok) throw new Error(paired.error);
       return paired.token;
     };
-    return { people, keys, sessions, word, check, may, asked, signIn, adminSigns, pair, setDown: (value: boolean) => { down = value; } };
+    return { people, keys, sessions, word, check, soon, may, asked, signIn, adminSigns, pair, setDown: (value: boolean) => { down = value; } };
   }
 
   it("follows a role change the Admin reports for a maker who has no session", async () => {
@@ -351,19 +360,42 @@ describe("a key maker's authority over time, with no session", () => {
     clock += 60_000;
     const second = team(roster);
     let asking = Promise.resolve();
-    // As server/index.ts: a new team session asks the Admin at once.
-    second.sessions.onSessionIssued((session) => { if (session.membershipAuthority === "team") asking = second.check(); });
+    // As server/index.ts: a new team session asks the Admin soon.
+    second.sessions.onSessionIssued((session) => { if (session.membershipAuthority === "team") asking = second.soon(); });
     second.setDown(true);
     const replayed = second.pair(taken);
     expect(replayed, "the used nonces of the run before are gone, so the request opens a session").toBeTruthy();
     await asking;
     expect([second.may("scout", keyOf(ADA.email)), second.may("atlas", keyOf(ALI.email))], "no answer from the Admin in this run").toEqual([false, false]);
     second.setDown(false);
+    clock += TEAM_ROSTER_SOON_MS;
     second.signIn(ALI);
     await asking;
     expect(second.sessions.authenticate(replayed!), "the Admin answered that Ada left").toBeNull();
     expect([second.may("scout", keyOf(ADA.email)), second.keys.authorize("scout", scout)]).toEqual([false, false]);
     expect([second.may("atlas", keyOf(ALI.email)), second.keys.authorize("atlas", atlas)]).toEqual([true, true]);
+  });
+
+  it("takes a maker's role and the age of the Admin's word from its roster answer only, never from a pairing or the saved directory", async () => {
+    const roster: Record<string, string | null> = { [ALI.email]: "member", [OLIVE.email]: "owner" };
+    const { people, keys, check, may, adminSigns, pair, setDown } = team(roster);
+    expect(pair(adminSigns(ALI)), "the Admin pairs Ali as an Admin").toBeTruthy();
+    expect(pair(adminSigns(OLIVE))).toBeTruthy();
+    keys.enable("ledger", keyOf(ALI.email));
+    keys.enable("atlas", keyOf(OLIVE.email));
+    await check();
+    expect([may("ledger", keyOf(ALI.email)), may("atlas", keyOf(OLIVE.email))], "the roster answer: Ali is a member now, who may not edit the bot").toEqual([false, true]);
+    expect(pair(adminSigns(ALI)), "a pairing request at the old role that this run has not seen, as one from before a restart").toBeTruthy();
+    expect(people.everyone().find((one) => one.email === ALI.email)?.role, "the saved directory takes the pairing's role").toBe("admin");
+    expect(may("ledger", keyOf(ALI.email)), "the key keeps the role of the roster answer").toBe(false);
+    setDown(true);
+    clock += KEY_MAKER_WORD_MS + 1;
+    await check();
+    expect(pair(adminSigns(OLIVE)), "a pairing a day after the last roster answer").toBeTruthy();
+    expect(may("atlas", keyOf(OLIVE.email)), "is no newer word").toBe(false);
+    setDown(false);
+    await check();
+    expect(may("atlas", keyOf(OLIVE.email))).toBe(true);
   });
 
   it("waits for the Admin after a clean stop that could not write a role change", async () => {
