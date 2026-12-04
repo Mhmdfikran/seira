@@ -489,6 +489,12 @@ export const APP_FEATURES: readonly AppFeature[] = [
     place: "Apps → All apps, the WhatsApp card, then Install, then Link a number (shown only while the WhatsApp preview is on)",
     does: "Installs WhatsApp on This computer with a progress line, and shows Try again when it fails. Advanced mode adds Install from a file. Once installed, Link a number shows a QR code to scan or a code to type on the phone.",
   },
+  {
+    id: "whatsapp-numbers",
+    name: "WhatsApp numbers",
+    place: "Apps → All apps, the WhatsApp card, then Numbers (shown only while the WhatsApp preview is on)",
+    does: "Lists the linked numbers with their status. One number shows who handles it, In groups, Keep private and the daily limit. The ⋯ menu has Rename…, Link again and Remove number, which shows Undo for 10 seconds.",
+  },
 ];
 
 const FILLER = new Set(["seira", "the", "and", "for", "how", "what", "where", "does", "do", "is", "are", "my", "in", "of", "to", "me", "can", "you", "about", "mean", "meant"]);
