@@ -266,6 +266,13 @@ export const APP_FEATURES: readonly AppFeature[] = [
     releaseNotes: ["capacity"],
   },
   {
+    id: "rhythm-for-bots",
+    name: "Your rhythm for bots",
+    place: "A bot's own answers, once Seira has seen about 5 days of use; the times are also on the Your rhythm page of Settings",
+    does: "A bot can tell when you usually start and stop, reply fast or have meetings, learned from when you use Seira. It keeps times only, never your words, and tells only the bots in your own chats.",
+    tools: ["person_rhythm"],
+  },
+  {
     id: "routing",
     name: "Routing and extraction",
     place: "Settings → AI → Routing and extraction",
@@ -463,6 +470,18 @@ export const APP_FEATURES: readonly AppFeature[] = [
     does: "Sign in with GitHub and choose repositories, with no key to paste. Each bot gets its own repositories and a level in each: Read, Pull requests or Write. Merging and deleting branches can wait for your answer.",
     tools: GITHUB_APP_TOOL_NAMES,
     releaseNotes: ["githubNative"],
+  },
+  {
+    id: "morning-deck",
+    name: "Morning deck",
+    place: "The Review button on the daily brief the Chief posts in chat (desktop app and browser)",
+    does: "Shows the day's brief as up to five cards, one at a time. Swipe right or press the main button to act or open it, swipe left to skip, press Later to see it tomorrow. Undo stays for 30 seconds. Not on a Team Cloud.",
+  },
+  {
+    id: "your-rhythm",
+    name: "Your rhythm",
+    place: "Settings → You and your bots → Your rhythm, with advanced mode on",
+    does: "Shows what Seira learned of when the person is around: first and last active, quick, busy and meeting hours, the brief time, a week heat map and today's strip. Forget my rhythm erases it, with Undo for 30 seconds.",
   },
   {
     id: "whatsapp-app",
