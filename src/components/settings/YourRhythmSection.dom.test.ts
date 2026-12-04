@@ -37,9 +37,10 @@ beforeEach(() => {
   setLocale("en");
   api.mockReset();
   serving = ready();
-  api.mockImplementation(async (_path: string, init?: { method?: string }) => {
+  api.mockImplementation(async (_path: string, init?: { method?: string; body?: string }) => {
     if (init?.method === "DELETE") { serving = { ...learning(), daysCounted: 0, daysLeft: 5 }; return { ok: true }; }
     if (init?.method === "POST") { serving = ready(); return { ok: true }; }
+    if (init?.method === "PUT") { serving = (JSON.parse(init.body as string) as { learning: boolean }).learning ? ready() : ready({ paused: true }); return { ok: true }; }
     if (serving instanceof Error) throw serving;
     return serving;
   });
@@ -103,7 +104,7 @@ describe("Your rhythm", () => {
     await show();
     const line = find("[data-rhythm-privacy-model]")!;
     expect(line.textContent).toBe("Bots get a one-line summary of these times with each message, so the AI service a bot uses receives it. Suggestions you turned down stay turned down after Forget. Forget erases what Seira keeps. It can't take back what bots and their AI service already received.");
-    expect(find("[data-settings-block='your-rhythm']")!.querySelectorAll("input[type='checkbox'], [role='switch']")).toHaveLength(0);
+    expect(find("[data-settings-block='your-rhythm']")!.querySelectorAll("input[type='checkbox'], [role='switch']")).toHaveLength(1);
   });
 
   it("AC-32 says how many more days it needs while it is not ready, with the default brief time", async () => {
@@ -185,5 +186,74 @@ describe("Your rhythm", () => {
     await click(find("[data-rhythm-forget-button]"));
     expect(find("[data-rhythm-forget] [role='status']")!.textContent).toBe(t("rhythm.page.forgetFailed"));
     expect(find("[data-rhythm-undo]")).toBeNull();
+  });
+
+  it("shows the Learn my rhythm switch on by default", async () => {
+    await show();
+    const learn = find("[data-rhythm-learn-switch]")!;
+    expect(learn.getAttribute("role")).toBe("switch");
+    expect(learn.getAttribute("aria-checked")).toBe("true");
+    expect(learn.getAttribute("aria-label")).toBe(t("rhythm.page.learn"));
+    expect(find("[data-rhythm-paused]")).toBeNull();
+  });
+
+  it("turns learning off with one request, then reads the view again", async () => {
+    await show();
+    await click(find("[data-rhythm-learn-switch]"));
+    const puts = calls("PUT");
+    expect(puts).toHaveLength(1);
+    expect(puts[0]![0]).toBe("/api/rhythm");
+    expect((puts[0]![1] as { body: string }).body).toBe('{"learning":false}');
+    expect(find("[data-rhythm-learn-switch]")!.getAttribute("aria-checked")).toBe("false");
+    expect(find("[data-rhythm-paused]")!.textContent).toBe(t("rhythm.page.paused"));
+    await click(find("[data-rhythm-learn-switch]"));
+    expect((calls("PUT")[1]![1] as { body: string }).body).toBe('{"learning":true}');
+    expect(find("[data-rhythm-learn-switch]")!.getAttribute("aria-checked")).toBe("true");
+    expect(find("[data-rhythm-paused]")).toBeNull();
+  });
+
+  it("hides the times, the week and today while paused, and keeps Forget", async () => {
+    serving = ready({ paused: true });
+    await show();
+    expect(find("[data-rhythm-paused]")).not.toBeNull();
+    expect(find("[data-rhythm-row]")).toBeNull();
+    expect(find("[data-rhythm-heatmap]")).toBeNull();
+    expect(find("[data-rhythm-today]")).toBeNull();
+    expect(find("[data-rhythm-learning]")).toBeNull();
+    expect(find("[data-rhythm-forget-button]")).not.toBeNull();
+    expect(find("[data-rhythm-learn-switch]")!.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("shows an alert when the change fails, and the switch shows the server state", async () => {
+    await show();
+    api.mockImplementation(async (_path: string, init?: { method?: string }) => { if (init?.method === "PUT") throw new ApiError("no", 500); return serving; });
+    await click(find("[data-rhythm-learn-switch]"));
+    expect(find("[role='alert']")!.textContent).toBe(t("rhythm.page.learnFailed"));
+    expect(find("[data-rhythm-learn-switch]")!.getAttribute("aria-checked")).toBe("true");
+    expect(find("[data-rhythm-learn-switch]")!.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("shows an unsaved line with a retry, not the paused line or the alert, then the paused line once saved", async () => {
+    await show();
+    api.mockImplementation(async (_path: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === "PUT") throw new ApiError("no", 500);
+      return serving;
+    });
+    serving = ready({ paused: true, pausedUnsaved: true });
+    await click(find("[data-rhythm-learn-switch]"));
+    expect(find("[data-rhythm-paused-unsaved]")!.textContent).toContain(t("rhythm.page.pausedUnsaved"));
+    expect(find("[data-rhythm-pause-retry]")!.textContent).toBe(t("common.tryAgain"));
+    expect(find("[data-rhythm-paused]")).toBeNull();
+    expect(find("[role='alert']")).toBeNull();
+    expect(find("[data-rhythm-learn-switch]")!.getAttribute("aria-checked")).toBe("false");
+    api.mockImplementation(async (_path: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === "PUT") { serving = ready({ paused: true }); return { ok: true }; }
+      return serving;
+    });
+    await click(find("[data-rhythm-pause-retry]"));
+    const puts = calls("PUT");
+    expect((puts.at(-1)![1] as { body: string }).body).toBe('{"learning":false}');
+    expect(find("[data-rhythm-paused-unsaved]")).toBeNull();
+    expect(find("[data-rhythm-paused]")).not.toBeNull();
   });
 });

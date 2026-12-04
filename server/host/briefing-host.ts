@@ -14,7 +14,7 @@ import { MORNING_WAKE_EARLY_MS, type Brief } from "./brief.ts";
 import { createBriefingDeck, type DeckDeps } from "./briefing-deck.ts";
 import { morningClock } from "./morning-time.ts";
 import { createOwnerRhythm } from "./owner-rhythm.ts";
-import { rhythmAnswer, rhythmLine } from "./rhythm-words.ts";
+import { RHYTHM_OFF, rhythmAnswer, rhythmLine } from "./rhythm-words.ts";
 import { linePersonKey } from "./thread-person.ts";
 
 const MAINTAIN_MS = 60 * 60_000;
@@ -160,7 +160,7 @@ export function createBriefingHost(deps: BriefingHostDeps) {
     return true;
   };
   const rhythm = createOwnerRhythm({ dataDir: deps.dataDir, now, timeZone: () => deps.brief().timeZone(), enabled: deps.available, ...(deps.writeFile ? { writeFile: deps.writeFile } : {}) });
-  const morning = (day?: string): { clock: string; basis: "rhythm" | "default" } | undefined => (deps.available() ? morningClock(rhythm.view(), day ?? rhythm.today()) : undefined);
+  const morning = (day?: string): { clock: string; basis: "rhythm" | "default" } | undefined => (deps.available() ? morningClock(rhythm.learning() ? rhythm.view() : null, day ?? rhythm.today()) : undefined);
   const morningAt = (): number | undefined => {
     const wake = deps.brief().nextWakeAt();
     return wake === null ? undefined : wake + MORNING_WAKE_EARLY_MS;
@@ -177,6 +177,13 @@ export function createBriefingHost(deps: BriefingHostDeps) {
     const cleared = deck.clearSuggestion();
     return saved && cleared;
   };
+  const setLearning = (on: boolean): boolean => {
+    const saved = rhythm.setLearning(on);
+    if (on) return saved;
+    line = undefined;
+    const cleared = deck.clearSuggestion();
+    return saved && cleared;
+  };
   const maintain = (): void => {
     rhythm.maintain();
     if (!rhythm.firsts().length) deck.clearSuggestion();
@@ -184,7 +191,7 @@ export function createBriefingHost(deps: BriefingHostDeps) {
   };
   const every = deps.every ?? ((fn: () => void, ms: number): void => { setInterval(fn, ms).unref(); });
   return {
-    rhythm, deck, forget,
+    rhythm, deck, forget, setLearning,
     /** Keeps the 60 days now and every hour, so the limit holds while the owner is away. Called once the brief exists. */
     start(): void {
       maintain();
@@ -192,7 +199,7 @@ export function createBriefingHost(deps: BriefingHostDeps) {
     },
     routes: [
       createBriefingRoutes({ isOwner: deps.isOwner, available: deps.available, deck }),
-      createRhythmRoutes({ isOwner: deps.isOwner, rhythm: { view: rhythm.view, forget, restore: rhythm.restore }, morning: (): RhythmView["morning"] => {
+      createRhythmRoutes({ isOwner: deps.isOwner, rhythm: { view: rhythm.view, forget, restore: rhythm.restore, setLearning }, morning: (): RhythmView["morning"] => {
         const at = morningAt(), basis = morning()?.basis;
         return at !== undefined && basis ? { at, basis } : undefined;
       } }),
@@ -204,10 +211,10 @@ export function createBriefingHost(deps: BriefingHostDeps) {
     ownerThread: (threadId: string): boolean => deps.ownerThread(threadId) && owned.has(threadId),
     /** True when the request may teach the rhythm: the proven owner of the place. The caller adds the source test and passes the answer with the send. */
     ownerAdmits: (auth: RequestAuth): boolean => deps.available() && deps.isOwner(auth),
-    /** Counts `count` committed messages of the proven owner in a conversation that passes the fences, and records the proof for the conversation. One sample is an owner's message whose turn the server starts: a direct start, a steered row or a row drained from the queue. A message that never starts a turn (passed to a teammate, a failed admission, a row restored after a restart) is a lost sample, and a recovery, retry or replay of the same turn adds none. The save may fail: the count stays and the proof stays off. A failure here only logs: the turn must still start. */
+    /** Counts `count` committed messages of the proven owner in a conversation that passes the fences, and records the proof for the conversation. One sample is an owner's message whose turn the server starts: a direct start, a steered row or a row drained from the queue. A message that never starts a turn (passed to a teammate, a failed admission, a row restored after a restart) is a lost sample, and a recovery, retry or replay of the same turn adds none. The save may fail: the count stays and the proof stays off. While learning is off it records neither. A failure here only logs: the turn must still start. */
     ownerMessage(botId: string, threadId: string, at: number, count = 1): void {
       try {
-        if (!deps.available() || !deps.ownerThread(threadId)) return;
+        if (!deps.available() || !rhythm.learning() || !deps.ownerThread(threadId)) return;
         addOwned(threadId);
         for (let i = 0; i < count; i += 1) rhythm.sent(botId, at);
       } catch (error) {
@@ -216,13 +223,13 @@ export function createBriefingHost(deps: BriefingHostDeps) {
     },
     /** The one line of a bot's prompt: empty while the rhythm is learned, the same all of a local day. */
     promptLine(): string {
-      if (!deps.available()) return "";
+      if (!deps.available() || !rhythm.learning()) return "";
       const day = rhythm.today();
       if (line?.day !== day || !line.text) line = { day, text: rhythmLine(rhythm.summary()) };
       return line.text && rhythm.ready() ? line.text : "";
     },
     /** The person_rhythm tool's answer; null where there is no rhythm. */
-    toolText: (): string | null => (deps.available() ? rhythmAnswer(rhythm.summary()) : null),
+    toolText: (): string | null => (!deps.available() ? null : rhythm.learning() ? rhythmAnswer(rhythm.summary()) : RHYTHM_OFF),
   };
 }
 
