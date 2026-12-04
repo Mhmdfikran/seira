@@ -162,6 +162,7 @@ describe("a key maker's authority over time, with no session", () => {
   function team(roster: Record<string, string | null>) {
     for (const name of FOLDERS) if (!existsSync(join(dir, name))) mkdirSync(join(dir, name));
     const people = createTeamPeople(join(dir, "people"), () => clock), keys = new BotApiManager({ file: join(dir, "keys", "bot-api.json"), now: () => clock });
+    const unclean = existsSync(join(dir, "sessions", "sessions.json.open"));
     const sessions = new SessionRegistry({ file: join(dir, "sessions", "sessions.json"), now: () => clock });
     registries.push(sessions);
     const asked: string[][] = [];
@@ -172,7 +173,7 @@ describe("a key maker's authority over time, with no session", () => {
       asked.push(emails);
       return Response.json({ members: Object.fromEntries(emails.map((email) => [email, roster[email] ?? null])) });
     }) as unknown as typeof fetch;
-    const word = keyMakerRoster({ people, keyOf, keys, left: (email) => people.left(email), marker: join(dir, "guard", "team-people.json.open") });
+    const word = keyMakerRoster({ people, keyOf, keys, left: (email) => people.left(email), marker: join(dir, "guard", "team-people.json.open"), unclean });
     sessions.onSessionIssued(word.issued);
     const check = startTeamRoster({ machineId: "cm-home", adminOrigin: "https://cloud.example.test", secret: "s".repeat(43), fetchImpl, now: () => clock, setTimer: () => ({}), clearTimer: () => {},
       sessions, vouched: word.vouched, notInTeam: word.notInTeam, keyMakers: word.keyMakers }).check;
@@ -346,6 +347,20 @@ describe("a key maker's authority over time, with no session", () => {
     await third.check();
     expect([third.may("scout", keyOf(ADA.email)), third.may("atlas", keyOf(ALI.email))]).toEqual([false, true]);
     expect([createTeamPeople(join(dir, "people")).gone(ADA.email), new BotApiManager({ file: join(dir, "keys", "bot-api.json") }).authorize("scout", scout)], "written now").toEqual([true, false]);
+  });
+
+  it("refuses every maker after a stop the session store saw as not clean, as after an older version with no guard", async () => {
+    const first = team({ [ALI.email]: "admin" });
+    first.people.seen(ALI.email, "admin");
+    first.keys.enable("atlas", keyOf(ALI.email));
+    first.word.close();
+    expect(existsSync(join(dir, "guard", "team-people.json.open")), "no guard, as an older version leaves it").toBe(false);
+    // A crash: the sessions were not closed.
+    const second = team({ [ALI.email]: "admin" });
+    expect(second.may("atlas", keyOf(ALI.email))).toBe(false);
+    clock += TEAM_ROSTER_EVERY_MS;
+    await second.check();
+    expect(second.may("atlas", keyOf(ALI.email))).toBe(true);
   });
 
   it("takes a pairing the Admin signs after a crash as its word, never a phone's code", () => {

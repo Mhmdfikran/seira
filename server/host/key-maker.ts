@@ -64,7 +64,8 @@ export function keyMakerAddresses(people: readonly KeyMakerPerson[], keyOf: (ema
  * A restart holds a removal too. `marker` (the guard) is written and synced at the start, and, as with the session store,
  * the server does not start without it: so every stop that is not clean leaves it on disk. It is removed only at a clean
  * stop when the directory and the key file hold every change, every removal included (`close`). When it is still there
- * at the next start, the saved directory and keys may be older than the Admin's last word: each maker's keys are refused
+ * at the next start, or the session store finds its own marker (`unclean`), the saved directory and keys may be older
+ * than the Admin's last word: each maker's keys are refused
  * until the Admin names them in the team again (a roster check answer, or a pairing it signs after the start, `issued`),
  * and the guard stays until the Admin has answered for every maker of a key that still works. */
 export function keyMakerRoster(deps: {
@@ -77,13 +78,16 @@ export function keyMakerRoster(deps: {
   log?: (line: string) => void;
   /** The file that says a stop was not clean (beside the directory). Null off a team. Throws when it cannot be written. */
   marker?: string | null;
+  /** True when another sign says the last stop was not clean: the session store's own marker, which an older version
+   * without `marker` leaves too. */
+  unclean?: boolean;
 }) {
   /** The person keys the Admin said are not in the team whose removal is not written yet, with their address. */
   const unwritten = new Map<string, string>();
   /** After a stop that was not clean: only the makers the Admin named in the team since this start keep their keys. */
   const confirmed = new Set<string>();
   const marker = deps.marker ?? null;
-  const confirmedOnly = marker !== null && existsSync(marker);
+  const confirmedOnly = marker !== null && (deps.unclean === true || existsSync(marker));
   if (marker !== null) {
     try {
       writeFileAtomic(marker, "The team directory is open.\n", { mode: 0o600 });
