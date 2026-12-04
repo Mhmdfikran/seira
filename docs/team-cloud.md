@@ -194,11 +194,11 @@ at a time in turn. The answer is each address's role now, or null.
   The Admin's new answer decides, so a person it adds back keeps their new sessions. Each step and each address runs on
   its own, and a failed step is logged. `member-left` takes the same path, and a removal it cannot write waits for the
   next check. A restart holds the removal too. A stop that cannot save the sessions leaves `sessions.json.open`, so the
-  next start ends every email sign-in. `team-people.json.open` is written and synced at each start, and no person's Bot
-  API key works until it is on disk (each roster check tries again). It is removed only at a clean stop when the team
+  next start ends every email sign-in. `team-people.json.open` is written and synced at each start, and, as with the
+  sessions, the server does not start when it cannot be written. It is removed only at a clean stop when the team
   directory and the key file hold every change, every removal and role included. When it is still there at a start, or
-  cannot be written, no person's key works until the Admin names that person in the team again, and the file stays
-  until the Admin has answered for every maker of a key that still works. At a start the directory takes only people it does not hold yet, and only from sessions
+  `sessions.json.open` is (an older version leaves no guard), no person's key works until the Admin names that person in the team again (in a roster check answer, or in a pairing it
+  signs after the start), and the file stays until the Admin has answered for every maker of a key that still works. At a start the directory takes only people it does not hold yet, and only from sessions
   the Admin paired, so an older session never undoes a later role or a removal.
 - **A session in use** ends no sooner than an hour after its last use while the Admin keeps finding its person in the team
   (`vouchMember`: a phone's `memberCheckedAt`, anyone else's `vouchedAt`), so a browser or a phone stays signed in with no

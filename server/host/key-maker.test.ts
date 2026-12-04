@@ -120,14 +120,20 @@ describe("the maker of a Bot API key on a Team Cloud", () => {
       expect([unclean.refused(keyOf(ALI.email)), unclean.refused(keyOf(OLIVE.email))]).toEqual([false, true]);
       unclean.close();
       expect(existsSync(marker), "a clean stop with nothing unwritten").toBe(false);
-      const missing = join(dir, "missing", "team-people.json.open");
-      const unguarded = word(missing);
-      unguarded.vouched(ALI.email, "admin");
-      expect(unguarded.refused(keyOf(ALI.email)), "the Admin's word alone, with no guard on disk").toBe(true);
-      mkdirSync(join(dir, "missing"));
-      unguarded.keyMakers();
-      expect([unguarded.refused(keyOf(ALI.email)), existsSync(missing)], "the next roster check writes the guard").toEqual([false, true]);
-      expect(word(missing).refused(keyOf(ALI.email)), "a crash now leaves it in place").toBe(true);
+      expect(() => word(join(dir, "missing", "team-people.json.open")), "no start without the guard on disk").toThrow("Could not establish safe team directory storage.");
+      word(marker);
+      const after = word(marker);
+      after.issued({ email: ADA.email, membershipAuthority: "team", memberCheckedAt: NOW });
+      after.issued({ email: ADA.email, membershipAuthority: "team", moveIn: "scout" });
+      after.issued({ email: ADA.email, membershipAuthority: "portal" });
+      after.issued({ email: ADA.email });
+      expect(after.refused(keyOf(ADA.email)), "a crash: a phone's code, a move-in or another sign-in is no word of the Admin").toBe(true);
+      after.issued({ email: ADA.email, membershipAuthority: "team" });
+      expect(after.refused(keyOf(ADA.email)), "a pairing the Admin signed after the start").toBe(false);
+      after.notInTeam(ADA.email);
+      after.vouched(ADA.email, "member");
+      after.notInTeam(ADA.email);
+      expect(after.refused(keyOf(ADA.email)), "removed since, the removal written").toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -156,6 +162,7 @@ describe("a key maker's authority over time, with no session", () => {
   function team(roster: Record<string, string | null>) {
     for (const name of FOLDERS) if (!existsSync(join(dir, name))) mkdirSync(join(dir, name));
     const people = createTeamPeople(join(dir, "people"), () => clock), keys = new BotApiManager({ file: join(dir, "keys", "bot-api.json"), now: () => clock });
+    const unclean = existsSync(join(dir, "sessions", "sessions.json.open"));
     const sessions = new SessionRegistry({ file: join(dir, "sessions", "sessions.json"), now: () => clock });
     registries.push(sessions);
     const asked: string[][] = [];
@@ -166,7 +173,8 @@ describe("a key maker's authority over time, with no session", () => {
       asked.push(emails);
       return Response.json({ members: Object.fromEntries(emails.map((email) => [email, roster[email] ?? null])) });
     }) as unknown as typeof fetch;
-    const word = keyMakerRoster({ people, keyOf, keys, left: (email) => people.left(email), marker: join(dir, "guard", "team-people.json.open") });
+    const word = keyMakerRoster({ people, keyOf, keys, left: (email) => people.left(email), marker: join(dir, "guard", "team-people.json.open"), unclean });
+    sessions.onSessionIssued(word.issued);
     const check = startTeamRoster({ machineId: "cm-home", adminOrigin: "https://cloud.example.test", secret: "s".repeat(43), fetchImpl, now: () => clock, setTimer: () => ({}), clearTimer: () => {},
       sessions, vouched: word.vouched, notInTeam: word.notInTeam, keyMakers: word.keyMakers }).check;
     const may = keyMakerMay({ team: true, keyOf, people: () => people.everyone(), memberEdits: (email, botId) => email === ADA.email && botId === "scout", now: () => clock, refused: word.refused });
@@ -302,28 +310,70 @@ describe("a key maker's authority over time, with no session", () => {
     expect(team({ [ALI.email]: "admin" }).may("atlas", keyOf(ALI.email)), "every maker has the Admin's word and every removal is written").toBe(true);
   });
 
-  it("restores no person's key while the guard cannot be written, across a restart too, and trusts a maker once it is", async () => {
+  it("does not start while the guard cannot be written, as the session store", () => {
+    const first = team({});
+    first.word.close();
+    first.sessions.close();
+    block("guard");
+    expect(() => team({}), "a start that could not tell a later crash").toThrow("Could not establish safe team directory storage.");
+  });
+
+  it.each(["a crash", "a clean stop"])("trusts nothing saved after a run whose disk failed after its start, then %s", async (stop) => {
+    const first = team({});
+    first.people.seen(ALI.email, "admin");
+    first.people.seen(ADA.email, "member");
+    const scout = first.keys.enable("scout", keyOf(ADA.email)).key;
+    first.keys.enable("atlas", keyOf(ALI.email));
+    first.word.close();
+    first.sessions.close();
+    const second = team({ [ALI.email]: "admin" });
+    expect(second.may("atlas", keyOf(ALI.email)), "a clean stop with everything written").toBe(true);
+    // The team directory and the keys cannot be written for the rest of this run; the guard and the sessions can.
+    block("people");
+    block("keys");
+    clock += TEAM_ROSTER_EVERY_MS;
+    await second.check();
+    expect([second.may("scout", keyOf(ADA.email)), second.may("atlas", keyOf(ALI.email))], "Ada's removal holds in memory").toEqual([false, true]);
+    if (stop === "a clean stop") {
+      second.word.close();
+      second.sessions.close();
+    }
+    unblock("people");
+    unblock("keys");
+    const third = team({ [ALI.email]: "admin" });
+    expect([third.people.gone(ADA.email), third.keys.authorize("scout", scout)], "the saved files do not hold the removal").toEqual([false, true]);
+    expect([third.may("scout", keyOf(ADA.email)), third.may("atlas", keyOf(ALI.email))], "nothing saved restores a key").toEqual([false, false]);
+    clock += TEAM_ROSTER_EVERY_MS;
+    await third.check();
+    expect([third.may("scout", keyOf(ADA.email)), third.may("atlas", keyOf(ALI.email))]).toEqual([false, true]);
+    expect([createTeamPeople(join(dir, "people")).gone(ADA.email), new BotApiManager({ file: join(dir, "keys", "bot-api.json") }).authorize("scout", scout)], "written now").toEqual([true, false]);
+  });
+
+  it("refuses every maker after a stop the session store saw as not clean, as after an older version with no guard", async () => {
     const first = team({ [ALI.email]: "admin" });
     first.people.seen(ALI.email, "admin");
     first.keys.enable("atlas", keyOf(ALI.email));
     first.word.close();
-    first.sessions.close();
-    block("guard");
+    expect(existsSync(join(dir, "guard", "team-people.json.open")), "no guard, as an older version leaves it").toBe(false);
+    // A crash: the sessions were not closed.
     const second = team({ [ALI.email]: "admin" });
-    expect(second.may("atlas", keyOf(ALI.email)), "the guard cannot be written").toBe(false);
+    expect(second.may("atlas", keyOf(ALI.email))).toBe(false);
     clock += TEAM_ROSTER_EVERY_MS;
     await second.check();
-    expect(second.may("atlas", keyOf(ALI.email)), "the Admin's word alone does not restore it").toBe(false);
-    // A crash, and the guard still cannot be written.
-    const third = team({ [ALI.email]: "admin" });
-    clock += TEAM_ROSTER_EVERY_MS;
-    await third.check();
-    expect(third.may("atlas", keyOf(ALI.email))).toBe(false);
-    unblock("guard");
-    clock += TEAM_ROSTER_EVERY_MS;
-    await third.check();
-    expect([third.may("atlas", keyOf(ALI.email)), existsSync(join(dir, "guard", "team-people.json.open"))], "the guard is written, and the Admin named him").toEqual([true, true]);
-    expect(team({ [ALI.email]: "admin" }).may("atlas", keyOf(ALI.email)), "a crash now: the next start waits for the Admin").toBe(false);
+    expect(second.may("atlas", keyOf(ALI.email))).toBe(true);
+  });
+
+  it("takes a pairing the Admin signs after a crash as its word, never a phone's code", () => {
+    const first = team({});
+    first.people.seen(ADA.email, "member");
+    first.keys.enable("scout", keyOf(ADA.email));
+    // A crash.
+    const second = team({});
+    const { code } = second.sessions.openPairing({ scopes: ["client"], member: { email: ADA.email, role: "member" }, memberCheckedAt: clock, device: "phone" });
+    expect(second.sessions.exchange({ code, label: "Phone", source: "b" }).ok).toBe(true);
+    expect(second.may("scout", keyOf(ADA.email)), "a phone's code is no new word").toBe(false);
+    second.signIn(ADA);
+    expect(second.may("scout", keyOf(ADA.email)), "the Admin signed her desktop pairing").toBe(true);
   });
 
   it("keeps the guard at a clean stop while a role change is not written, so the next start waits for the Admin", async () => {
