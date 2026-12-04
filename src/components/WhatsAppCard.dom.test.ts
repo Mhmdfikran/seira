@@ -18,8 +18,8 @@ const $ = <T extends Element = HTMLElement>(selector: string) => host.querySelec
 const text = () => host.textContent ?? "";
 const buttons = () => [...host.querySelectorAll("button")].map((button) => button.textContent);
 
-function show(state: WhatsAppInstall, handlers: { onInstall?: () => void; onInstallFromFile?: () => void; onLink?: () => void } = {}) {
-  flushSync(() => root.render(createElement(WhatsAppCard, { state, advanced: advanced.on, onInstall: handlers.onInstall ?? (() => {}), onInstallFromFile: handlers.onInstallFromFile ?? (() => {}), ...(handlers.onLink ? { onLink: handlers.onLink } : {}) })));
+function show(state: WhatsAppInstall, handlers: { onInstall?: () => void; onInstallFromFile?: () => void; onLink?: () => void; onOpenNumbers?: () => void } = {}) {
+  flushSync(() => root.render(createElement(WhatsAppCard, { state, advanced: advanced.on, onInstall: handlers.onInstall ?? (() => {}), onInstallFromFile: handlers.onInstallFromFile ?? (() => {}), ...(handlers.onLink ? { onLink: handlers.onLink } : {}), ...(handlers.onOpenNumbers ? { onOpenNumbers: handlers.onOpenNumbers } : {}) })));
 }
 
 beforeEach(() => {
@@ -111,6 +111,16 @@ describe("the WhatsApp card in Apps", () => {
     host.querySelector("button")?.click();
     expect(onLink).toHaveBeenCalledTimes(1);
     show({ phase: "idle", totalMb: 14 }, { onLink });
+    expect(buttons()).toEqual(["Install · 14 MB"]);
+  });
+
+  it("offers Numbers next to Link a number once installed, and only then", () => {
+    const onOpenNumbers = vi.fn();
+    show({ phase: "installed" }, { onLink: () => {}, onOpenNumbers });
+    expect(buttons()).toEqual(["Numbers", "Link a number"]);
+    host.querySelector("button")?.click();
+    expect(onOpenNumbers).toHaveBeenCalledTimes(1);
+    show({ phase: "idle", totalMb: 14 }, { onLink: () => {}, onOpenNumbers });
     expect(buttons()).toEqual(["Install · 14 MB"]);
   });
 
