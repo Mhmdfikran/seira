@@ -166,11 +166,10 @@ describe("keys of a teammate who left, when the file cannot be written", () => {
     writeFileSync(folder, "");
     expect(() => manager.revokeMintedBy("p_dan")).toThrow();
     expect([manager.authorize("b1", one), manager.authorize("b2", two), manager.authorize("b3", other)], "every key of theirs, not only the first").toEqual([false, false, true]);
-    expect(manager.written(), "the file is older than memory").toBe(false);
     rmSync(folder);
     renameSync(`${folder}.away`, folder);
     expect(new BotApiManager({ file }).authorize("b1", one), "the file still holds their keys").toBe(true);
-    expect([manager.revokeMintedBy("p_dan"), manager.written()]).toEqual([[], true]);
+    expect(manager.revokeMintedBy("p_dan")).toEqual([]);
     const reread = new BotApiManager({ file });
     expect([reread.authorize("b1", one), reread.authorize("b2", two), reread.authorize("b3", other)]).toEqual([false, false, true]);
   });

@@ -27,6 +27,14 @@ let otter: Bot, heron: Bot, zebra: Bot, crane: Bot, vault: Bot;
 let salesRoom = "", mixedRoom = "", zebraRoutine = "";
 
 const as = (who: string, method: string, path: string, body?: unknown) => team.as(token[who]!, method, path, body);
+/** After a restart, a person's Bot API keys wait for the Admin's word in this run: a pairing it signs is that word. */
+const pairAgain = async (...who: Array<"olive" | "bob" | "ada">) => {
+  for (const one of who) {
+    const paired = await team.pair({ olive: OLIVE, bob: BOB, ada: ADA }[one]);
+    expect(paired.token, JSON.stringify(paired.body)).toBeTruthy();
+    token[one] = paired.token!;
+  }
+};
 const bots = async (who: string) => (await as(who, "GET", "/api/bots?messages=0")).body.bots as Bot[];
 const names = async (who: string) => (await bots(who)).filter((bot) => !bot.defaultBot && !bot.chiefOfStaff).map((bot) => bot.name).sort();
 const rooms = async (who: string) => ((await as(who, "GET", "/api/bots?messages=0")).body.groups as Array<{ id: string }>).map((group) => group.id);
@@ -391,6 +399,7 @@ describe("a limited member's turns, files and keys", () => {
     expect((await as("olive", "PUT", `/api/bots/${otter.id}/access`, { everyone: "none", people: { [ADA.email]: "chat", [BOB.email]: "chat" } })).status).toBe(200);
     try {
       await grantAda({ departments: [{ name: "Sales", level: "chat" }], bots: [] });
+      await pairAgain("ada", "olive");
       const hers = await as("ada", "POST", `/api/bots/${heron.id}/bot-api`, { enabled: true });
       expect(hers.status, JSON.stringify(hers.body)).toBe(200);
       const owners = await as("olive", "POST", `/api/bots/${otter.id}/bot-api`, { enabled: true });
@@ -607,6 +616,7 @@ describe("a limited member's turns, files and keys", () => {
   it("AC-35: stops a Bot API key once the person who made it leaves the team", async () => {
     expect((await as("olive", "PUT", `/api/bots/${heron.id}/access`, { everyone: "none", people: { [ADA.email]: "chat", [BOB.email]: "edit" } })).status).toBe(200);
     try {
+      await pairAgain("bob");
       const bobs = await as("bob", "POST", `/api/bots/${heron.id}/bot-api`, { enabled: true });
       expect(bobs.status, JSON.stringify(bobs.body)).toBe(200);
       expect((await callBotApi(heron.id, bobs.body.key)).status).toBe(200);
