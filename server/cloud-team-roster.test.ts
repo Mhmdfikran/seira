@@ -61,6 +61,18 @@ describe("a Team Cloud's roster check", () => {
     expect(teamRosterSignature(SECRET, "cm-test-home", "1792670400", "nonce-nonce-nonce-1", '{"v":1,"emails":["ada@acme.test"]}')).toBe("WvlpjOna5b6fkOkqkNZgLdv0c913uLp8ufS_2gFEI3Y");
   });
 
+  it("asks again once a running check ends when a check is asked for meanwhile, so a session opened during it is asked about", async () => {
+    const { check, asked } = admin({ [ADA.email]: "member", "ben@acme.test": "admin" });
+    browserSession();
+    const running = check();
+    browserSession({ email: "ben@acme.test", role: "admin" });
+    const next = check();
+    void check(); // a third ask meanwhile adds no third check
+    await running;
+    await next;
+    expect(asked).toEqual([[ADA.email], [ADA.email, "ben@acme.test"]]);
+  });
+
   it("keeps a member's browser and phone signed in while they use them, with no desktop pairing again, and across a restart", async () => {
     const browser = browserSession(), phone = phoneSession(browser);
     const started = clock;

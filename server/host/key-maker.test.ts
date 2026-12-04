@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { MACHINE_MINTER } from "../bot-api-host.ts";
 import { BotApiManager } from "../bot-api.ts";
+import { cloudPairingSignature, createCloudPairing } from "../cloud-home.ts";
 import { startTeamRoster, TEAM_ROSTER_EVERY_MS } from "../cloud-team-roster.ts";
 import { SessionRegistry } from "../sessions.ts";
 import { createTeamPeople } from "../team-people.ts";
@@ -15,6 +17,7 @@ const keyOf = (email: string) => `p_${email.split("@")[0]}`;
 const OLIVE: KeyMakerPerson = { email: "olive@acme.test", role: "owner", lastSeenAt: NOW };
 const ALI: KeyMakerPerson = { email: "ali@acme.test", role: "admin", lastSeenAt: NOW };
 const ADA: KeyMakerPerson = { email: "ada@acme.test", role: "member", lastSeenAt: NOW };
+const SECRET = "S".repeat(43), TEAM = { id: "team-1", name: "Acme" };
 
 function check(people: readonly KeyMakerPerson[] | null | (() => never), options: { team?: boolean; edits?: Record<string, string[]>; now?: number } = {}) {
   const edits = options.edits ?? { "ada@acme.test": ["scout"] };
@@ -118,19 +121,6 @@ describe("the maker of a Bot API key on a Team Cloud", () => {
     expect(word.refused(keyOf(ALI.email))).toBe(true);
   });
 
-  it("takes only a pairing the Admin signed as its word, never a phone's code, a move-in sign-in or another sign-in", () => {
-    const word = keyMakerRoster({ people: { seen: () => {}, everyone: () => [] }, keyOf, keys: { makers: () => [], revokeMintedBy: () => [] }, left: () => true });
-    word.issued({ email: ADA.email, membershipAuthority: "team", memberCheckedAt: NOW });
-    word.issued({ email: ADA.email, membershipAuthority: "team", moveIn: "scout" });
-    word.issued({ email: ADA.email, membershipAuthority: "portal" });
-    word.issued({ email: ADA.email });
-    expect(word.refused(keyOf(ADA.email))).toBe(true);
-    word.issued({ email: ADA.email, membershipAuthority: "team" });
-    expect(word.refused(keyOf(ADA.email))).toBe(false);
-    expect(() => word.notInTeam(ADA.email)).not.toThrow();
-    expect(word.refused(keyOf(ADA.email)), "removed since").toBe(true);
-  });
-
   it("names for the roster check each maker of a key that still works, never one who left or made no key", () => {
     expect(keyMakerAddresses([OLIVE, ALI, { ...ADA, leftAt: 1 }], keyOf, ["p_ali", "p_ada", "p_mallory"])).toEqual(["ali@acme.test"]);
   });
@@ -165,18 +155,30 @@ describe("a key maker's authority over time, with no session", () => {
       return Response.json({ members: Object.fromEntries(emails.map((email) => [email, roster[email] ?? null])) });
     }) as unknown as typeof fetch;
     const word = keyMakerRoster({ people, keyOf, keys, left: (email) => people.left(email) });
-    sessions.onSessionIssued(word.issued);
+    const pairing = createCloudPairing({ secret: SECRET, sessions, team: TEAM, now: () => clock });
     const check = startTeamRoster({ machineId: "cm-home", adminOrigin: "https://cloud.example.test", secret: "s".repeat(43), fetchImpl, now: () => clock, setTimer: () => ({}), clearTimer: () => {},
       sessions, vouched: word.vouched, notInTeam: word.notInTeam, keyMakers: word.keyMakers }).check;
     const may = keyMakerMay({ team: true, keyOf, people: () => people.everyone(), memberEdits: (email, botId) => email === ADA.email && botId === "scout", now: () => clock, refused: word.refused });
-    /** A sign-in the Admin signed for this member. */
+    /** A pairing request the Admin signs now for this member, kept as sent so that a test can send it again. */
+    const adminSigns = (member: KeyMakerPerson) => {
+      const body = Buffer.from(JSON.stringify({ team: TEAM, member: { email: member.email, role: member.role } }));
+      const timestamp = String(Math.floor(clock / 1000)), nonce = randomBytes(18).toString("base64url");
+      return { timestamp, nonce, signature: `v1=${cloudPairingSignature(SECRET, timestamp, nonce, body)}`, body };
+    };
+    /** The request as the Cloud's pairing route takes it, redeemed into a session: its token, or null when refused. */
+    const pair = (request: ReturnType<typeof adminSigns>) => {
+      const opened = pairing.handle({ ...request, source: "198.51.100.7" });
+      const paired = opened.status === 200 ? sessions.exchange({ code: String(opened.body.code), label: "Desktop", source: "a" }) : null;
+      return paired?.ok ? paired.token : null;
+    };
+    /** A team session for this member, as a pairing opens one. */
     const signIn = (member: KeyMakerPerson) => {
       const { code } = sessions.openPairing({ scopes: ["client"], member: { email: member.email, role: member.role }, device: "computer" });
       const paired = sessions.exchange({ code, label: "Desktop", source: "a" });
       if (!paired.ok) throw new Error(paired.error);
       return paired.token;
     };
-    return { people, keys, sessions, word, check, may, asked, signIn, setDown: (value: boolean) => { down = value; } };
+    return { people, keys, sessions, word, check, may, asked, signIn, adminSigns, pair, setDown: (value: boolean) => { down = value; } };
   }
 
   it("follows a role change the Admin reports for a maker who has no session", async () => {
@@ -331,18 +333,37 @@ describe("a key maker's authority over time, with no session", () => {
     expect([createTeamPeople(join(dir, "people")).gone(ADA.email), new BotApiManager({ file: join(dir, "keys", "bot-api.json") }).authorize("scout", scout)], "written now").toEqual([true, false]);
   });
 
-  it("takes a pairing the Admin signs after a start as its word, never a phone's code", () => {
-    const first = team({});
+  it("takes the Admin's word only from a roster answer in this run, never from a pairing request sent again after a restart", async () => {
+    const roster: Record<string, string | null> = { [ADA.email]: "member", [ALI.email]: "admin" };
+    const first = team(roster);
     first.people.seen(ADA.email, "member");
-    first.keys.enable("scout", keyOf(ADA.email));
+    first.people.seen(ALI.email, "admin");
+    const scout = first.keys.enable("scout", keyOf(ADA.email)).key, atlas = first.keys.enable("atlas", keyOf(ALI.email)).key;
+    const taken = first.adminSigns(ADA);
+    expect(first.pair(taken), "a pairing the Admin signed").toBeTruthy();
+    expect(first.may("scout", keyOf(ADA.email)), "is no word about keys").toBe(false);
+    await first.check();
+    expect([first.may("scout", keyOf(ADA.email)), first.may("atlas", keyOf(ALI.email))]).toEqual([true, true]);
+    // The Admin removes Ada. This run stops before it hears of that, and the next start comes within the clock window.
+    roster[ADA.email] = null;
     first.word.close();
     first.sessions.close();
-    const second = team({});
-    const { code } = second.sessions.openPairing({ scopes: ["client"], member: { email: ADA.email, role: "member" }, memberCheckedAt: clock, device: "phone" });
-    expect(second.sessions.exchange({ code, label: "Phone", source: "b" }).ok).toBe(true);
-    expect(second.may("scout", keyOf(ADA.email)), "a phone's code is no new word").toBe(false);
-    second.signIn(ADA);
-    expect(second.may("scout", keyOf(ADA.email)), "the Admin signed her desktop pairing").toBe(true);
+    clock += 60_000;
+    const second = team(roster);
+    let asking = Promise.resolve();
+    // As server/index.ts: a new team session asks the Admin at once.
+    second.sessions.onSessionIssued((session) => { if (session.membershipAuthority === "team") asking = second.check(); });
+    second.setDown(true);
+    const replayed = second.pair(taken);
+    expect(replayed, "the used nonces of the run before are gone, so the request opens a session").toBeTruthy();
+    await asking;
+    expect([second.may("scout", keyOf(ADA.email)), second.may("atlas", keyOf(ALI.email))], "no answer from the Admin in this run").toEqual([false, false]);
+    second.setDown(false);
+    second.signIn(ALI);
+    await asking;
+    expect(second.sessions.authenticate(replayed!), "the Admin answered that Ada left").toBeNull();
+    expect([second.may("scout", keyOf(ADA.email)), second.keys.authorize("scout", scout)]).toEqual([false, false]);
+    expect([second.may("atlas", keyOf(ALI.email)), second.keys.authorize("atlas", atlas)]).toEqual([true, true]);
   });
 
   it("waits for the Admin after a clean stop that could not write a role change", async () => {
