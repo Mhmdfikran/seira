@@ -15,8 +15,8 @@ import { cloudSignedHeaders } from "./cloud-signed-headers.ts";
 /** On the Admin; must match the path the Cloud service serves this check on. */
 export const TEAM_ROSTER_ADMIN_PATH = "/api/cloud/machines/team-member";
 export const TEAM_ROSTER_EVERY_MS = 5 * 60_000;
-/** The first check after a start: a key maker whose last word is old (host/key-maker.ts) waits a minute at most. */
-export const TEAM_ROSTER_FIRST_MS = 60_000;
+/** The first check after a start, soon: no person's Bot API key works before the Admin's word in this run (host/key-maker.ts). */
+export const TEAM_ROSTER_FIRST_MS = 10_000;
 /** The Admin's own limit on one ask. */
 export const TEAM_ROSTER_MAX = 50;
 const FETCH_TIMEOUT_MS = 15_000, ANSWER_MAX_BYTES = 64 * 1024;

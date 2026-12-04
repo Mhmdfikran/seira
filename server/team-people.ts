@@ -41,16 +41,12 @@ export function createTeamPeople(dataDir: string, now: () => number = Date.now) 
       try { listener(email, change); } catch (error) { console.warn(`team people: ${error instanceof Error ? error.message : String(error)}`); }
     }
   };
-  /** Set when the last save failed: the file is older than what this server holds. */
-  let unsaved = false;
   /** True when the file was written. */
   const save = (): boolean => {
     try {
       writeFileAtomic(file, `${JSON.stringify({ version: 1, people })}\n`, { mode: 0o600 });
-      unsaved = false;
       return true;
     } catch (error) {
-      unsaved = true;
       console.warn(`team people: could not save ${file}: ${error instanceof Error ? error.message : String(error)}`);
       return false;
     }
@@ -96,10 +92,6 @@ export function createTeamPeople(dataDir: string, now: () => number = Date.now) 
     },
     list(): TeamPerson[] {
       return people.filter((person) => person.leftAt === undefined).sort((a, b) => a.email.localeCompare(b.email));
-    },
-    /** Writes what is not saved yet. True when the file holds everything. */
-    written(): boolean {
-      return !unsaved || save();
     },
     /** Everyone the Admin has paired here, the ones who left included. */
     everyone(): TeamPerson[] {
