@@ -17,6 +17,9 @@ export const TEAM_ROSTER_ADMIN_PATH = "/api/cloud/machines/team-member";
 export const TEAM_ROSTER_EVERY_MS = 5 * 60_000;
 /** The first check after a start, soon: no person's Bot API key works before the Admin's word in this run (host/key-maker.ts). */
 export const TEAM_ROSTER_FIRST_MS = 10_000;
+/** The shortest time from one check to a check that a new session asks for (`soon`): sign-ins one after another make at
+ * most one such check in each of these windows. */
+export const TEAM_ROSTER_SOON_MS = 10_000;
 /** The Admin's own limit on one ask. */
 export const TEAM_ROSTER_MAX = 50;
 const FETCH_TIMEOUT_MS = 15_000, ANSWER_MAX_BYTES = 64 * 1024;
@@ -57,6 +60,9 @@ export interface TeamRoster {
   /** One check now; it never rejects. A call while a check runs asks again once that check ends, so it reads every
    * session there is now. */
   check(): Promise<void>;
+  /** A check for a new session: now, or at the end of TEAM_ROSTER_SOON_MS from the last check's start. Calls meanwhile
+   * add nothing, so a stream of sessions never asks the Admin more often. Resolves when a check it starts now ends. */
+  soon(): Promise<void>;
   stop(): void;
 }
 
@@ -65,7 +71,8 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
   const fetcher = options.fetchImpl ?? globalThis.fetch;
   const setTimer = options.setTimer ?? ((run, ms) => setTimeout(run, ms));
   const clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>));
-  let timer: Timer | null = null, stopped = false, running: Promise<void> | null = null, again = false, makerTurn = 0;
+  let timer: Timer | null = null, soonTimer: Timer | null = null, stopped = false, running: Promise<void> | null = null, again = false, makerTurn = 0;
+  let lastStart = -Infinity;
   /** Addresses the Admin said are not in the team whose removal is not written yet: each check asks about them again, and
    * the Admin's answer then decides, so a person it adds back keeps their new sessions. */
   const unwritten = new Set<string>();
@@ -140,19 +147,31 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
   const check = (): Promise<void> => {
     if (stopped) return Promise.resolve();
     if (running) { again = true; return running.then(async () => { await running; }); }
+    lastStart = now();
     running = ask().catch((error: unknown) => log(`team roster: ${error instanceof Error ? error.message : String(error)}`)).finally(() => {
       running = null;
       if (again) { again = false; void check(); }
     });
     return running;
   };
+  const soon = (): Promise<void> => {
+    if (stopped || soonTimer) return Promise.resolve();
+    const wait = lastStart + TEAM_ROSTER_SOON_MS - now();
+    if (wait <= 0) return check();
+    soonTimer = setTimer(() => { soonTimer = null; void check(); }, wait);
+    soonTimer.unref?.();
+    return Promise.resolve();
+  };
   schedule(true);
   return {
     check,
+    soon,
     stop() {
       stopped = true;
       if (timer) clearTimer(timer);
+      if (soonTimer) clearTimer(soonTimer);
       timer = null;
+      soonTimer = null;
     },
   };
 }
@@ -168,9 +187,9 @@ export function startCloudTeamRoster(input: { cloudHome: CloudHomeConfig | null 
     log: (line) => console.log(`team cloud: ${line}`) });
 }
 
-/** A new team session: its person's Bot API keys wait for the Admin's word in this run (host/key-maker.ts), so ask now. */
-export function checkCloudTeamRosterNow(): void {
-  void cloudTeam?.check();
+/** A new team session: its person's Bot API keys wait for the Admin's word in this run (host/key-maker.ts), so ask soon. */
+export function checkCloudTeamRosterSoon(): void {
+  void cloudTeam?.soon();
 }
 
 export function stopCloudTeamRoster(): void {
