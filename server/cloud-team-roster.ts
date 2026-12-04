@@ -54,7 +54,8 @@ export interface TeamRosterOptions {
 }
 
 export interface TeamRoster {
-  /** One check now; it never rejects. */
+  /** One check now; it never rejects. A call while a check runs asks again once that check ends, so it reads every
+   * session there is now. */
   check(): Promise<void>;
   stop(): void;
 }
@@ -64,7 +65,7 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
   const fetcher = options.fetchImpl ?? globalThis.fetch;
   const setTimer = options.setTimer ?? ((run, ms) => setTimeout(run, ms));
   const clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>));
-  let timer: Timer | null = null, stopped = false, running: Promise<void> | null = null, makerTurn = 0;
+  let timer: Timer | null = null, stopped = false, running: Promise<void> | null = null, again = false, makerTurn = 0;
   /** Addresses the Admin said are not in the team whose removal is not written yet: each check asks about them again, and
    * the Admin's answer then decides, so a person it adds back keeps their new sessions. */
   const unwritten = new Set<string>();
@@ -138,7 +139,11 @@ export function startTeamRoster(options: TeamRosterOptions): TeamRoster {
   };
   const check = (): Promise<void> => {
     if (stopped) return Promise.resolve();
-    running ??= ask().catch((error: unknown) => log(`team roster: ${error instanceof Error ? error.message : String(error)}`)).finally(() => { running = null; });
+    if (running) { again = true; return running.then(async () => { await running; }); }
+    running = ask().catch((error: unknown) => log(`team roster: ${error instanceof Error ? error.message : String(error)}`)).finally(() => {
+      running = null;
+      if (again) { again = false; void check(); }
+    });
     return running;
   };
   schedule(true);
@@ -161,6 +166,11 @@ export function startCloudTeamRoster(input: { cloudHome: CloudHomeConfig | null 
   cloudTeam = startTeamRoster({ machineId: cloudHome.machineId, adminOrigin: cloudHome.adminOrigin, secret: cloudHome.bootstrapSecret, sessions: input.sessions,
     ...(input.vouched ? { vouched: input.vouched } : {}), ...(input.notInTeam ? { notInTeam: input.notInTeam } : {}), ...(input.keyMakers ? { keyMakers: input.keyMakers } : {}),
     log: (line) => console.log(`team cloud: ${line}`) });
+}
+
+/** A new team session: its person's Bot API keys wait for the Admin's word in this run (host/key-maker.ts), so ask now. */
+export function checkCloudTeamRosterNow(): void {
+  void cloudTeam?.check();
 }
 
 export function stopCloudTeamRoster(): void {

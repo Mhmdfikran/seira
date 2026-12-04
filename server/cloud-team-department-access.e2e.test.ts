@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { launchCloudSendFixture, type CloudSendFixture, type CloudTeamFixture } from "../scripts/testing/cloud-send-fixture.ts";
 import { hostTimeout } from "./testing/host-timeout.ts";
+import { untilKeyWorks } from "./testing/team-key-call.ts";
 import { readJsonLines } from "./testing/json-lines.ts";
 
 const ENGINE = `process.env.FAKE_CLAUDE_ROOM_PLAN = process.env.FAKE_CLAUDE_FIXTURE_DIR + "/plan.json";`;
@@ -27,14 +28,6 @@ let otter: Bot, heron: Bot, zebra: Bot, crane: Bot, vault: Bot;
 let salesRoom = "", mixedRoom = "", zebraRoutine = "";
 
 const as = (who: string, method: string, path: string, body?: unknown) => team.as(token[who]!, method, path, body);
-/** After a restart, a person's Bot API keys wait for the Admin's word in this run: a pairing it signs is that word. */
-const pairAgain = async (...who: Array<"olive" | "bob" | "ada">) => {
-  for (const one of who) {
-    const paired = await team.pair({ olive: OLIVE, bob: BOB, ada: ADA }[one]);
-    expect(paired.token, JSON.stringify(paired.body)).toBeTruthy();
-    token[one] = paired.token!;
-  }
-};
 const bots = async (who: string) => (await as(who, "GET", "/api/bots?messages=0")).body.bots as Bot[];
 const names = async (who: string) => (await bots(who)).filter((bot) => !bot.defaultBot && !bot.chiefOfStaff).map((bot) => bot.name).sort();
 const rooms = async (who: string) => ((await as(who, "GET", "/api/bots?messages=0")).body.groups as Array<{ id: string }>).map((group) => group.id);
@@ -68,7 +61,7 @@ async function listen(who: string) {
 }
 
 beforeAll(async () => {
-  fx = await launchCloudSendFixture({ onePasswordToken: `ops_fake-team-${randomBytes(8).toString("hex")}`, team: { id: "team-grants-1", name: "Acme", engine: ENGINE } });
+  fx = await launchCloudSendFixture({ onePasswordToken: `ops_fake-team-${randomBytes(8).toString("hex")}`, team: { id: "team-grants-1", name: "Acme", engine: ENGINE, roster: true } });
   team = fx.team!;
   writeFileSync(join(team.home, "plan.json"), "{}");
   for (const [who, member] of Object.entries({ olive: OLIVE, alex: ALEX, ada: ADA, bob: BOB, cy: CY })) {
@@ -288,6 +281,7 @@ describe("a limited member's turns, files and keys", () => {
   };
   const receiver = () => team.base.replace(/:(\d+)$/, (_: string, port: string) => `:${Number(port) + 1}`);
   const callBotApi = (botId: string, key: string) => fetch(`${receiver()}/hooks/api/bots/${botId}/messages`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ message: "Status?" }) });
+  const keyWorks = async (botId: string, key: string) => expect((await untilKeyWorks(() => callBotApi(botId, key))).status).toBe(200);
   /** The inbox lines that name one conversation as their origin, whatever shape the inbox takes. */
   const inboxOf = async (who: string, threadId: string) => {
     const found: unknown[] = [];
@@ -399,13 +393,12 @@ describe("a limited member's turns, files and keys", () => {
     expect((await as("olive", "PUT", `/api/bots/${otter.id}/access`, { everyone: "none", people: { [ADA.email]: "chat", [BOB.email]: "chat" } })).status).toBe(200);
     try {
       await grantAda({ departments: [{ name: "Sales", level: "chat" }], bots: [] });
-      await pairAgain("ada", "olive");
       const hers = await as("ada", "POST", `/api/bots/${heron.id}/bot-api`, { enabled: true });
       expect(hers.status, JSON.stringify(hers.body)).toBe(200);
       const owners = await as("olive", "POST", `/api/bots/${otter.id}/bot-api`, { enabled: true });
       expect(owners.status, JSON.stringify(owners.body)).toBe(200);
-      expect((await callBotApi(heron.id, hers.body.key)).status).toBe(200);
-      expect((await callBotApi(otter.id, owners.body.key)).status).toBe(200);
+      await keyWorks(heron.id, hers.body.key);
+      await keyWorks(otter.id, owners.body.key);
       await expect.poll(idle, { timeout: 30_000 }).toBe(true);
       // The grant now caps Ada at view on Heron.
       await grantAda({ departments: [{ name: "Sales", level: "view" }], bots: [] });
@@ -616,10 +609,9 @@ describe("a limited member's turns, files and keys", () => {
   it("AC-35: stops a Bot API key once the person who made it leaves the team", async () => {
     expect((await as("olive", "PUT", `/api/bots/${heron.id}/access`, { everyone: "none", people: { [ADA.email]: "chat", [BOB.email]: "edit" } })).status).toBe(200);
     try {
-      await pairAgain("bob");
       const bobs = await as("bob", "POST", `/api/bots/${heron.id}/bot-api`, { enabled: true });
       expect(bobs.status, JSON.stringify(bobs.body)).toBe(200);
-      expect((await callBotApi(heron.id, bobs.body.key)).status).toBe(200);
+      await keyWorks(heron.id, bobs.body.key);
       await expect.poll(idle, { timeout: 30_000 }).toBe(true);
       const left = await team.signed("POST", "/api/cloud/team/member-left", { email: BOB.email });
       expect(left.status, JSON.stringify(left.body)).toBe(200);

@@ -309,7 +309,7 @@ export class SessionRegistry {
   private replays: Array<{ codeHash: string; attemptId: string; browser: boolean; result: ExchangeResult; expiresAt: number }> = [];
   private readonly onRevoked = new Set<(sessionId: string) => void>();
   private readonly onRenamed = new Set<(change: SessionRename) => void>();
-  private readonly onIssued = new Set<(session: Pick<SessionRecord, "id" | "scopes" | "email" | "teamRole" | "membershipAuthority" | "memberCheckedAt" | "moveIn">) => void>();
+  private readonly onIssued = new Set<(session: Pick<SessionRecord, "id" | "scopes" | "email" | "teamRole" | "membershipAuthority">) => void>();
   private lastSeenWrites = new Map<string, number>();
   private readonly now: () => number;
   private readonly elapsed: () => number;
@@ -446,7 +446,7 @@ export class SessionRegistry {
   }
 
   /** Every session opened from now on, by pairing or sign-in. */
-  onSessionIssued(listener: (session: Pick<SessionRecord, "id" | "scopes" | "email" | "teamRole" | "membershipAuthority" | "memberCheckedAt" | "moveIn">) => void): () => void {
+  onSessionIssued(listener: (session: Pick<SessionRecord, "id" | "scopes" | "email" | "teamRole" | "membershipAuthority">) => void): () => void {
     this.onIssued.add(listener);
     return () => this.onIssued.delete(listener);
   }

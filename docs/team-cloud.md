@@ -178,7 +178,8 @@ opening the website.
 
 ### Signed in without a desktop
 
-Every 5 minutes (give or take a minute), and about 10 seconds after a start, the Team Cloud asks the Admin about everyone
+Every 5 minutes (give or take a minute), about 10 seconds after a start, and when a new team session opens (a check
+asked for while one runs follows it), the Team Cloud asks the Admin about everyone
 with a team session used in the last hour (`server/cloud-team-roster.ts`): `POST <Admin>/api/cloud/machines/team-member
 { v: 1, emails }`, at most 50, signed with the bootstrap secret in its own context (`teamRosterSignature`). In a second
 request it asks about each person in the team directory whose Bot API key still works, with or without a session, 50
@@ -196,7 +197,9 @@ at a time in turn. The answer is each address's role now, or null.
   next check. A restart holds the removal too. A stop that cannot save the sessions leaves `sessions.json.open`, so the
   next start ends every email sign-in. The saved directory and keys cannot prove that they hold the Admin's last word, so
   after every start no person's Bot API key works until the Admin names that person in the team again: in a roster
-  check answer (the first comes about 10 seconds after the start) or in a pairing it signs. At a start the directory
+  check answer that this run asked for. The first check comes about 10 seconds after the start, and a new team session
+  asks at once. A signed pairing is no such word: the Cloud keeps used nonces only in memory, so a request that the run
+  before took can come again after a restart. At a start the directory
   takes only people it does not hold yet, and only from sessions the Admin paired, so an older session never undoes a
   later role or a removal.
 - **A session in use** ends no sooner than an hour after its last use while the Admin keeps finding its person in the team
@@ -938,7 +941,7 @@ admins only. A member with no entry sees the whole team, as before.
   name, who left the team, whose last word from the Admin is more than a day old, or whose directory cannot be read,
   answers as a wrong key, and the role there decides. The Admin's roster check asks about every maker of a key that
   still works, so each role stays current without a session, and an address it says is not in the team is recorded as
-  left and loses its keys. After a start, each maker's keys wait for the Admin's next word about them. If
+  left and loses its keys. After a start, each maker's keys wait for the Admin's next roster answer about them. If
   the choices cannot be read, keys are kept as they are. A "shared with you" notice, a line about a shared conversation and an answer to a bot's
   question reach a limited member only for bots they still see. A file opens for them only when every conversation that
   uses it shows for them. Routines they wrote keep running, as when someone leaves.

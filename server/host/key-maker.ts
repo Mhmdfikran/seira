@@ -59,8 +59,9 @@ export function keyMakerAddresses(people: readonly KeyMakerPerson[], keyOf: (ema
  * about it again at each check, and the Admin's answer then decides.
  * A start cannot prove that the saved directory and keys hold the Admin's last word: a write can fail, and the server can
  * stop before it writes again. So after every start, `refused` refuses each maker's keys until the Admin names them in the
- * team again: in a roster check answer (the first comes seconds after a start, TEAM_ROSTER_FIRST_MS), or in a pairing
- * it signed since the start (`issued`). */
+ * team again, in the answer to a roster check that this run sent (`vouched`): the first comes seconds after a start
+ * (TEAM_ROSTER_FIRST_MS), and a new team session asks at once. A signed request is no such word: its used nonces live in
+ * memory, so one that an earlier run took can come again after a restart. Nothing here is saved. */
 export function keyMakerRoster(deps: {
   people: { seen(email: string, role: TeamRole): void; everyone(): readonly KeyMakerPerson[] } | null;
   keyOf: (email: string) => string;
@@ -94,12 +95,6 @@ export function keyMakerRoster(deps: {
     /** A member-left notice: the same removal. It never throws; a removal not written waits for the next roster check. */
     leave: (email: string): void => {
       try { notInTeam(email); } catch (error) { deps.log?.(`team roster: a removal is not saved yet (${error instanceof Error ? error.message : String(error)})`); }
-    },
-    /** Each session opened from now on (SessionRegistry.onSessionIssued). One that a pairing the Admin signed opened
-     * (cloud-home.ts) is its word that the person is in the team now; pairing codes live only in memory, so that word is
-     * from this start. A phone's code (`memberCheckedAt`) and a move-in sign-in come from a session already here. */
-    issued: (session: { email?: string; membershipAuthority?: string; memberCheckedAt?: number; moveIn?: string }): void => {
-      if (session.membershipAuthority === "team" && session.email && session.memberCheckedAt === undefined && session.moveIn === undefined) confirmed.add(deps.keyOf(session.email));
     },
     keyMakers: (): string[] => [...keyMakerAddresses(deps.people?.everyone() ?? [], deps.keyOf, deps.keys.makers()), ...unwritten.values()],
     refused: (mintedBy: string): boolean => unwritten.has(mintedBy) || !confirmed.has(mintedBy),
