@@ -161,6 +161,12 @@ export class BotApiManager {
     return gone;
   }
 
+  /** Writes what is not saved yet. True when the file holds everything. */
+  written(): boolean {
+    if (!this.unsaved && !this.saveTimer) return true;
+    try { this.save(); return true; } catch { return false; }
+  }
+
   /** Who made the keys that still work, on a Team Cloud: each person key once. */
   makers(): string[] {
     return [...new Set(this.bots.flatMap((record) => (record.mintedBy ? [record.mintedBy] : [])))];
