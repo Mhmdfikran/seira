@@ -343,7 +343,7 @@ describe("a key maker's authority over time, with no session", () => {
     expect([createTeamPeople(join(dir, "people")).gone(ADA.email), new BotApiManager({ file: join(dir, "keys", "bot-api.json") }).authorize("scout", scout)], "written now").toEqual([true, false]);
   });
 
-  it("takes the Admin's word only from a roster answer in this run, never from a pairing request sent again after a restart", async () => {
+  it("takes the Admin's word only from a roster answer in this run, never from a pairing in the next run before the roster answer", async () => {
     const roster: Record<string, string | null> = { [ADA.email]: "member", [ALI.email]: "admin" };
     const first = team(roster);
     first.people.seen(ADA.email, "member");
@@ -354,7 +354,7 @@ describe("a key maker's authority over time, with no session", () => {
     expect(first.may("scout", keyOf(ADA.email)), "is no word about keys").toBe(false);
     await first.check();
     expect([first.may("scout", keyOf(ADA.email)), first.may("atlas", keyOf(ALI.email))]).toEqual([true, true]);
-    // The Admin removes Ada. This run stops before it hears of that, and the next start comes within the clock window.
+    // The Admin removes Ada. This run stops before it hears of that.
     roster[ADA.email] = null;
     first.word.close();
     first.sessions.close();
@@ -364,15 +364,15 @@ describe("a key maker's authority over time, with no session", () => {
     // As server/index.ts: a new team session asks the Admin soon.
     second.sessions.onSessionIssued((session) => { if (session.membershipAuthority === "team") asking = second.soon(); });
     second.setDown(true);
-    const replayed = second.pair(taken);
-    expect(replayed, "this pairing has no saved signed clock, so the request opens a session").toBeTruthy();
+    const paired = second.pair(taken);
+    expect(paired, "a pairing in the next run before the roster answer").toBeTruthy();
     await asking;
     expect([second.may("scout", keyOf(ADA.email)), second.may("atlas", keyOf(ALI.email))], "no answer from the Admin in this run").toEqual([false, false]);
     second.setDown(false);
     clock += TEAM_ROSTER_SOON_MS;
     second.signIn(ALI);
     await asking;
-    expect(second.sessions.authenticate(replayed!), "the Admin answered that Ada left").toBeNull();
+    expect(second.sessions.authenticate(paired!), "the Admin answered that Ada left").toBeNull();
     expect([second.may("scout", keyOf(ADA.email)), second.keys.authorize("scout", scout)]).toEqual([false, false]);
     expect([second.may("atlas", keyOf(ALI.email)), second.keys.authorize("atlas", atlas)]).toEqual([true, true]);
   });
@@ -386,7 +386,7 @@ describe("a key maker's authority over time, with no session", () => {
     keys.enable("atlas", keyOf(OLIVE.email));
     await check();
     expect([may("ledger", keyOf(ALI.email)), may("atlas", keyOf(OLIVE.email))], "the roster answer: Ali is a member now, who may not edit the bot").toEqual([false, true]);
-    expect(pair(adminSigns(ALI)), "a pairing request at the old role that this run has not seen, as one from before a restart").toBeTruthy();
+    expect(pair(adminSigns(ALI)), "a pairing at the old role, before the next roster answer").toBeTruthy();
     expect(people.everyone().find((one) => one.email === ALI.email)?.role, "the saved directory takes the pairing's role").toBe("admin");
     expect(may("ledger", keyOf(ALI.email)), "the key keeps the role of the roster answer").toBe(false);
     setDown(true);
