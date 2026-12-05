@@ -199,8 +199,8 @@ at a time in turn. The answer is each address's role now, or null.
   next start ends every email sign-in. The saved directory and keys cannot prove that they hold the Admin's last word, so
   after every start no person's Bot API key works until the Admin names that person in the team again: in a roster
   check answer that this run asked for. The first check comes about 10 seconds after the start, and a new team session
-  asks within 10 seconds. A signed pairing is no such word: the Cloud keeps used nonces only in memory, so a request that the run
-  before took can come again after a restart. At a start the directory
+  asks within 10 seconds. A signed pairing is no such word: it shows whom the Admin let in when it signed, not who is in
+  the team now. At a start the directory
   takes only people it does not hold yet, and only from sessions the Admin paired, so an older session never undoes a
   later role or a removal.
 - **A session in use** ends no sooner than an hour after its last use while the Admin keeps finding its person in the team
