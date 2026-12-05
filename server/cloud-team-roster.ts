@@ -39,8 +39,8 @@ export interface TeamRosterOptions {
   adminOrigin: string;
   secret: string;
   sessions: Pick<SessionRegistry, "membersToVouch" | "vouchMember" | "revokeMember">;
-  /** The Admin found this member in the team at `role` just now. The team directory (team-people.ts) keeps that role, so a
-   * check that reads it (a Bot API key's maker) follows a role change. */
+  /** The Admin found this member in the team at `role` just now. The Bot API key check of a maker reads this answer for
+   * the role and the time (host/key-maker.ts), so it follows a role change. */
   vouched?: (email: string, role: TeamRole) => void;
   /** The Admin answered that this address is not in the team: the directory records that they left, and what the person
    * made here stops working. */
