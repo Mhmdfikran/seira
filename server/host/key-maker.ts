@@ -63,8 +63,8 @@ export function keyMakerAddresses(people: readonly KeyMakerPerson[], keyOf: (ema
  * stop before it writes again. So after every start, each maker's keys are refused until the Admin names them in the team
  * again, in the answer to a roster check that this run sent (`vouched`): the first comes seconds after a start
  * (TEAM_ROSTER_FIRST_MS), and a new team session asks soon (TEAM_ROSTER_SOON_MS). That answer alone gives the role and
- * the time that keyMakerMay reads. A signed request is no such word: its used nonces live in memory, so one that an
- * earlier run took can come again after a restart. Nothing here is saved. */
+ * the time that keyMakerMay reads. A signed request is no such word: it shows whom the Admin let in when it signed, not
+ * who is in the team now. Nothing here is saved. */
 export function keyMakerRoster(deps: {
   people: { seen(email: string, role: TeamRole): void; everyone(): readonly KeyMakerPerson[] } | null;
   keyOf: (email: string) => string;

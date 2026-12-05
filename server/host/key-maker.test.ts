@@ -365,7 +365,7 @@ describe("a key maker's authority over time, with no session", () => {
     second.sessions.onSessionIssued((session) => { if (session.membershipAuthority === "team") asking = second.soon(); });
     second.setDown(true);
     const replayed = second.pair(taken);
-    expect(replayed, "the used nonces of the run before are gone, so the request opens a session").toBeTruthy();
+    expect(replayed, "this pairing has no saved signed clock, so the request opens a session").toBeTruthy();
     await asking;
     expect([second.may("scout", keyOf(ADA.email)), second.may("atlas", keyOf(ALI.email))], "no answer from the Admin in this run").toEqual([false, false]);
     second.setDown(false);
