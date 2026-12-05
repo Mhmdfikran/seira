@@ -1269,6 +1269,65 @@ describe("a pairing code the caller chose", () => {
   });
 });
 
+describe("a session that a passkey opened", () => {
+  const open = (over: Parameters<SessionRegistry["issue"]>[0] extends infer T ? Partial<T> : never = {}) =>
+    registry.issue({ label: "Laptop", scopes: ["client"], email: "her@example.test", userId: "email:her@example.test", ...over });
+
+  it("keeps the passkey id across a clean restart and never shows it", () => {
+    registry = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    const { token, session } = open({ passkeyId: "pk-1" });
+    expect(session).not.toHaveProperty("passkeyId");
+    registry.close();
+    const reloaded = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    expect(reloaded.authenticate(token)?.passkeyId).toBe("pk-1");
+    reloaded.close();
+  });
+
+  it("revokePasskeys ends the sessions of those passkeys and no others", () => {
+    registry = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    const a = open({ passkeyId: "pk-1" });
+    const b = open({ passkeyId: "pk-1" });
+    const c = open({ passkeyId: "pk-2" });
+    const d = open();
+    expect(registry.revokePasskeys((id) => id === "pk-1")).toBe(2);
+    expect(registry.authenticate(a.token)).toBeNull();
+    expect(registry.authenticate(b.token)).toBeNull();
+    expect(registry.authenticate(c.token)).not.toBeNull();
+    expect(registry.authenticate(d.token)).not.toBeNull();
+    expect(registry.revokePasskeys((id) => id === "pk-1")).toBe(0);
+  });
+
+  it("revokePasskeys saves once and keeps every session ended when that save fails", () => {
+    registry = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    const a = open({ passkeyId: "pk-1" });
+    const b = open({ passkeyId: "pk-1" });
+    const c = open({ passkeyId: "pk-2" });
+    const ended: string[] = [];
+    registry.onSessionRevoked((id) => ended.push(id));
+    const writes = vi.spyOn(atomic, "writeFileAtomic").mockImplementation(() => { throw new Error("EIO"); });
+    expect(() => registry.revokePasskeys((id) => id === "pk-1")).toThrow("EIO");
+    expect(writes).toHaveBeenCalledTimes(1);
+    writes.mockRestore();
+    expect(ended.sort()).toEqual([a.session.id, b.session.id].sort());
+    expect(registry.authenticate(a.token)).toBeNull();
+    expect(registry.authenticate(b.token)).toBeNull();
+    expect(registry.authenticate(c.token)).not.toBeNull();
+  });
+
+  it("drops a saved record whose passkey id is not a short string", () => {
+    registry = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    const { token } = open({ passkeyId: "pk-1" });
+    registry.close();
+    const saved = JSON.parse(readFileSync(file(), "utf8"));
+    saved.sessions[0].passkeyId = "x".repeat(1401);
+    writeFileSync(file(), JSON.stringify(saved));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const reloaded = new SessionRegistry({ file: file(), now: () => clock, emailScopes: () => ["client"] });
+    expect(reloaded.authenticate(token)).toBeNull();
+    reloaded.close();
+  });
+});
+
 describe("a pairing code for one person", () => {
   const ADA = "ada@example.test";
   const BOSS = "boss@example.test";
@@ -1291,12 +1350,6 @@ describe("a pairing code for one person", () => {
       },
     });
   });
-
-  const redeem = (code: string, label = "Ada's phone") => {
-    const result = registry.exchange({ code, label, source: "10.0.0.2" });
-    if (!result.ok) throw new Error(result.error);
-    return result;
-  };
 
   it("stays open for 24 hours and shows its person", () => {
     const { expiresAt } = registry.openPairing({ scopes: ["client"], person: "Ada@Example.test" });
@@ -1323,18 +1376,19 @@ describe("a pairing code for one person", () => {
     expect(registry.exchange({ code, label: "Late", source: "10.0.0.2" }).ok).toBe(false);
   });
 
-  it("opens a session for that address with its scopes, once", () => {
+  it("refuses a pending person code without issuing a session", () => {
     const { code } = registry.openPairing({ scopes: ["client"], person: ADA });
-    const result = redeem(code);
-    expect(result.session).toMatchObject({ email: ADA, scopes: ["client"] });
-    expect(registry.exchange({ code, label: "Again", source: "10.0.0.2" }).ok).toBe(false);
-    expect(registry.hasLiveSession("ADA@example.test")).toBe(true);
-    expect(registry.authenticate(result.token)?.email).toBe(ADA);
+    expect(registry.openPairings()).toMatchObject([{ person: ADA }]);
+    expect(registry.exchange({ code, label: "Phone", source: "10.0.0.2" })).toMatchObject({ ok: false, status: 401, code: "pairing_code_wrong" });
+    expect(registry.list()).toEqual([]);
+    expect(registry.hasLiveSession(ADA)).toBe(false);
+    expect(registry.openPairings()).toEqual([]);
   });
 
   it("leaves a code without a person as it was", () => {
-    registry.openPairing({ scopes: ["client"] });
+    const { code } = registry.openPairing({ scopes: ["client"] });
     expect(Object.keys(registry.openPairings()[0]!)).not.toContain("person");
+    expect(registry.exchange({ code, label: "Phone", source: "10.0.0.2" })).toMatchObject({ ok: true, session: { scopes: ["client"] } });
   });
 
   it("is replaced by a second code for the same address", () => {
@@ -1343,7 +1397,7 @@ describe("a pairing code for one person", () => {
     const second = registry.openPairing({ scopes: ["client"], person: "ADA@example.test" });
     expect(registry.openPairings().map((p) => p.id).sort()).toEqual([other.id, second.id].sort());
     expect(registry.exchange({ code: first.code, label: "Old", source: "10.0.0.2" }).ok).toBe(false);
-    expect(redeem(second.code).session.email).toBe(ADA);
+    expect(registry.openPairings().map((p) => p.id)).toContain(second.id);
   });
 
   it("is cancelled when the address signs in another way", () => {
@@ -1360,8 +1414,7 @@ describe("a pairing code for one person", () => {
 
   it("ends with the address: removal from the lists drops the open code and ends the session", () => {
     const { code } = registry.openPairing({ scopes: ["client"], person: ADA });
-    const open = registry.openPairing({ scopes: ["client"], person: "boss@example.test" });
-    const session = redeem(open.code, "Boss").session;
+    const session = registry.issue({ label: "Boss", email: BOSS, scopes: ["client"] }).session;
     expect(registry.hasLiveSession("boss@example.test")).toBe(true);
     delete lists[ADA];
     delete lists["boss@example.test"];
@@ -1429,17 +1482,20 @@ describe("a pairing code for one person", () => {
       refused(code);
     });
 
-    it("accepts the address after a promotion, with the scopes of the code only", () => {
+    it("refuses an admin code even when the exact entry gives its scopes", () => {
+      const { code } = registry.openPairing({ scopes: ["admin", "client"], person: BOSS });
+      refused(code);
+    });
+
+    it("refuses a member code after a promotion", () => {
       const { code } = registry.openPairing({ scopes: ["client"], person: ADA });
       lists[ADA] = ["admin", "client"];
-      expect(redeem(code).session).toMatchObject({ email: ADA, scopes: ["client"] });
+      refused(code);
     });
   });
 
-  it("is not a live session until it is redeemed, and an expired session is not live", () => {
-    const { code } = registry.openPairing({ scopes: ["client"], person: ADA });
-    expect(registry.hasLiveSession(ADA)).toBe(false);
-    redeem(code);
+  it("does not count an expired session as live", () => {
+    registry.issue({ label: "Phone", email: ADA, scopes: ["client"] });
     expect(registry.hasLiveSession(ADA)).toBe(true);
     clock += SESSION_MAX_AGE_MS + 1;
     expect(registry.hasLiveSession(ADA)).toBe(false);
