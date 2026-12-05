@@ -164,7 +164,8 @@ describe("a key maker's authority over time, with no session", () => {
     const word = keyMakerRoster({ people, keyOf, keys, left: (email) => people.left(email), now: () => clock });
     // As host/team-owners.ts: each team session writes its person and role into the directory.
     sessions.onSessionIssued((session) => { if (session.membershipAuthority === "team" && session.email && session.teamRole) people.seen(session.email, session.teamRole); });
-    const pairing = createCloudPairing({ secret: SECRET, sessions, team: TEAM, now: () => clock });
+    // The signed clock follows the test clock, so moving it is not a clock break (cloud-home.ts createClockAnchor).
+    const pairing = createCloudPairing({ secret: SECRET, sessions, team: TEAM, now: () => clock, monoNow: () => clock, startedAt: clock - 3600_000, startedMono: clock - 3600_000 });
     const { check, soon } = startTeamRoster({ machineId: "cm-home", adminOrigin: "https://cloud.example.test", secret: "s".repeat(43), fetchImpl, now: () => clock, setTimer: () => ({}), clearTimer: () => {},
       sessions, vouched: word.vouched, notInTeam: word.notInTeam, keyMakers: word.keyMakers });
     const may = keyMakerMay({ team: true, keyOf, people: () => people.everyone(), memberEdits: (email, botId) => email === ADA.email && botId === "scout", now: () => clock, answer: word.answer });
