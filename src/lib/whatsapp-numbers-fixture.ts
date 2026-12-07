@@ -68,6 +68,8 @@ export interface WhatsAppNumbersControls {
   /** The messages of one chat, oldest first. */
   messages: (chatId: string) => readonly WhatsAppMessageView[];
   rename: (id: string, typed: string) => void;
+  /** Puts a number the person just linked at the end of the list. A number that is there already is not added twice. */
+  add: (number: WhatsAppNumberView) => void;
   /** Ends the quiet period of a chat: bots may answer it now. */
   letBotsAnswer: (chatId: string) => void;
   /** Gives a chat to another bot or department of the same number. */
@@ -90,6 +92,10 @@ export function useWhatsAppNumbersFixture(): WhatsAppNumbersControls {
 
   const rename = useCallback((id: string, typed: string) => {
     setNumbers((list) => list.map((number) => (number.id === id ? { ...number, name: renamedNumber(number.name, typed) } : number)));
+  }, []);
+
+  const add = useCallback((number: WhatsAppNumberView) => {
+    setNumbers((list) => (list.some((item) => item.id === number.id) ? list : [...list, number]));
   }, []);
 
   const letBotsAnswer = useCallback((chatId: string) => setChats((list) => withoutQuiet(list, chatId)), []);
@@ -117,5 +123,5 @@ export function useWhatsAppNumbersFixture(): WhatsAppNumbersControls {
     setRemoved(null);
   }, [removed]);
 
-  return { numbers, removed: removed?.number ?? null, chats, messages, rename, letBotsAnswer, handTo, unsend, remove, undoRemove };
+  return { numbers, removed: removed?.number ?? null, chats, messages, rename, add, letBotsAnswer, handTo, unsend, remove, undoRemove };
 }
