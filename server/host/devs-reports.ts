@@ -162,7 +162,7 @@ export interface DevsReportsDeps {
   folderAccess?(botId: string): { limited: boolean; folders: number; writable: number } | null;
   /** A Team Cloud person's own Seira never names these bots: personal-reach.ts `hides`. */
   hidesFrom?(from: BotRecord, target: BotRecord): boolean;
-  /** Whether the person a draft is for may see this bot; absent: every bot. */
+  /** Whether the person a draft is for may see this bot; absent: every bot. The wiring returns false when it cannot tell. */
   seenBy?(botId: string, person: string): boolean;
   /** Whether a bot's runs are boxed now; absent: unknown. */
   boxed?(botId: string): boolean;
