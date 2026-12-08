@@ -213,7 +213,7 @@ describe("questions in the status answer", () => {
   it("reads the comments of at most 2 open issues in one request", async () => {
     const h = bugHarness();
     const ids: string[] = [];
-    for (const n of [1, 2, 3, 4, 5]) ids.push((await fileReport(h, INSTALL, { description: `Failure number ${n}.`, fingerprint: { kind: `Kind${n}`, step: `step${n}`, frame: `frame${n}` } })).id);
+    for (const [n, word] of [[1, "Alpha"], [2, "Bravo"], [3, "Charlie"], [4, "Delta"], [5, "Echo"]] as const) ids.push((await fileReport(h, INSTALL, { description: `Failure number ${n}.`, fingerprint: { kind: `${word}Error`, step: `${word}Step`, frame: `${word}Frame` } })).id);
     h.clock.advance(1000);
     expect(h.github.issues.size).toBe(5);
     const lists = () => h.github.requests.filter((request) => request.method === "GET" && request.path.endsWith("/comments")).length;
