@@ -156,7 +156,7 @@ describe("a message that tags @devs", () => {
     const [payload] = fx.sent;
     expect(payload!.description.split("\n")[0]).toBe(`pictures never load, key «redacted ${"sk-ant-".length + 40} chars»`);
     expect(payload!.description).toContain("<bot>'s summary: Pictures never load");
-    expect(payload!.diagnostics).toContain(`Message: ${message.id}`);
+    expect(payload!.diagnostics).toContain("Message: <bot>-main:m1");
     expect(payload!.diagnostics).toContain("tool Bash failed: exit code 127: convert: not found");
     expect(payload!.diagnostics).toContain("Engine: Claude Code (claude), model claude-opus-5-5");
     expect(payload!.diagnostics).toContain("warn engine probe slow");
