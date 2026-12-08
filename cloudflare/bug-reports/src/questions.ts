@@ -1,10 +1,11 @@
 import type { AppEnv, Deps } from "./env";
-import { collaboratorRole, listIssueComments, type GitHubComment } from "./github";
+import { collaboratorRole, getIssueComment, listIssueComments, type GitHubComment } from "./github";
 
 export const QUESTION_MAX = 600;
 const OPEN = "<!-- seira-ask -->";
 const CLOSE = "<!-- /seira-ask -->";
 const OVERLAP_SECONDS = 60;
+const RECHECK = 3;
 const WRITE_ROLES = new Set(["admin", "maintain", "write"]);
 
 /** The question in a comment that starts with `<!-- seira-ask -->`, or null. A marker later in the comment, such as in a quote, is not a question. */
@@ -80,4 +81,28 @@ export async function readQuestions(
   }
   writes.push(env.DB.prepare("UPDATE issues SET comments_read_at = ? WHERE number = ?").bind(nowSeconds, number));
   await env.DB.batch(writes);
+}
+
+/** Asks GitHub again about the questions that the status answer can serve. A deleted comment never shows in a list of new comments. */
+export async function recheckQuestions(env: AppEnv, deps: Deps, number: number, cache: TrustCache) {
+  const stored = await env.DB.prepare(
+    "SELECT comment_id, text FROM questions WHERE issue_number = ? ORDER BY created_at DESC, comment_id DESC LIMIT ?",
+  )
+    .bind(number, RECHECK)
+    .all<{ comment_id: number; text: string }>();
+  await Promise.all(
+    stored.results.map(async (row) => {
+      try {
+        const comment = await getIssueComment(env, deps, row.comment_id);
+        const text = comment && questionOf(comment.body);
+        if (comment && text && (await isTrustedAuthor(env, deps, comment, cache))) {
+          if (text !== row.text) await env.DB.prepare("UPDATE questions SET text = ? WHERE comment_id = ?").bind(text, row.comment_id).run();
+        } else {
+          await env.DB.prepare("DELETE FROM questions WHERE comment_id = ?").bind(row.comment_id).run();
+        }
+      } catch {
+        // Keep the row. The next refresh asks again.
+      }
+    }),
+  );
 }

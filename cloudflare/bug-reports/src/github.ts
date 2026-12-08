@@ -222,3 +222,19 @@ export async function collaboratorRole(env: AppEnv, deps: Deps, login: string): 
   const answer = (await readJson(response)) as { role_name?: unknown } | null;
   return typeof answer?.role_name === "string" ? answer.role_name : null;
 }
+
+/** One comment, or null when it no longer exists. Throws on any other failure. */
+export async function getIssueComment(env: AppEnv, deps: Deps, id: number): Promise<GitHubComment | null> {
+  const response = await call(env, deps, "GET", `${repository(env).path}/issues/comments/${id}`);
+  if (response.status === 404) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw new GitHubError(response.status);
+  }
+  const comment = (await readJson(response)) as GitHubComment | null;
+  if (typeof comment?.id !== "number") throw new GitHubError(502);
+  return comment;
+}

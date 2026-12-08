@@ -3,7 +3,7 @@ import type { AppEnv, Deps } from "./env";
 import { getIssue, type GitHubIssue } from "./github";
 import { isDryRun } from "./dry-run";
 import { rateKeyOf } from "./ip";
-import { readQuestions, type TrustCache } from "./questions";
+import { readQuestions, recheckQuestions, type TrustCache } from "./questions";
 import { STATUS_BODY_LIMIT, statusSchema } from "./schema";
 
 export const STATUS_TTL_SECONDS = 900;
@@ -84,6 +84,7 @@ async function refresh(env: AppEnv, deps: Deps, numbers: number[], nowSeconds: n
           row.comments_read_at = nowSeconds;
         })
         .catch(() => {});
+      await recheckQuestions(env, deps, number, trust).catch(() => {});
     }),
   );
 }

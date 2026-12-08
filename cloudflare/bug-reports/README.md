@@ -113,7 +113,8 @@ The status answer adds `questions` to a report. Each question has `id`, `text`, 
 `id` is the comment ID. `at` is the time of the comment in seconds since the epoch.
 A report gets only the questions written after the report was sent, at most 3, oldest first.
 A closed issue gets no question.
-If a maintainer edits a comment and removes the block, the question goes away at the next read.
+A maintainer removes a question by deleting the comment, or by editing it so it no longer starts with the marker.
+The change shows within about 15 minutes.
 
 The answer comes back as a comment.
 The first line of the comment is `<!-- seira-answer:ANSWERID -->`.

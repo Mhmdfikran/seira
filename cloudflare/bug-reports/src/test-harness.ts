@@ -126,7 +126,7 @@ export function fakeGitHub(clock: Clock) {
   const comments: FakeComment[] = [];
   const roles = new Map<string, string>();
   const jwts: Array<{ header: Record<string, unknown>; claims: Record<string, unknown> }> = [];
-  const fail: { token: Failure; getIssue: Failure; search: Failure; create: Failure; comment: Failure; listComments: Failure; permission: Failure } = {
+  const fail: { token: Failure; getIssue: Failure; search: Failure; create: Failure; comment: Failure; listComments: Failure; permission: Failure; getComment: Failure } = {
     token: undefined,
     getIssue: undefined,
     search: undefined,
@@ -134,6 +134,7 @@ export function fakeGitHub(clock: Clock) {
     comment: undefined,
     listComments: undefined,
     permission: undefined,
+    getComment: undefined,
   };
   const validTokens = new Map<string, number>();
   let tokenCount = 0;
@@ -221,6 +222,13 @@ export function fakeGitHub(clock: Clock) {
       });
       return reply(issue, 201);
     }
+    const oneComment = new RegExp(`^${repoPath}/issues/comments/(\\d+)$`).exec(url.pathname);
+    if (method === "GET" && oneComment) {
+      const refused = failure(fail.getComment);
+      if (refused) return refused;
+      const found = comments.find((entry) => entry.id === Number(oneComment[1]));
+      return found ? reply(found) : reply({ message: "not found" }, 404);
+    }
     const comment = new RegExp(`^${repoPath}/issues/(\\d+)/comments$`).exec(url.pathname);
     if (method === "POST" && comment) {
       const refused = failure(fail.comment);
@@ -251,7 +259,7 @@ export function fakeGitHub(clock: Clock) {
     if (method === "GET" && permission) {
       const refused = failure(fail.permission);
       if (refused) return refused;
-      const role = roles.get(decodeURIComponent(permission[1]!));
+      const role = roles.get(decodeURIComponent(permission[1]!).toLowerCase());
       return role ? reply({ permission: role, role_name: role }) : reply({ message: "not found" }, 404);
     }
     return reply({ message: "not found" }, 404);
@@ -332,6 +340,7 @@ export function bugHarness(env: Partial<AppEnv> = {}) {
     },
     GITHUB_REPOSITORY: REPO,
     GLOBAL_HOURLY_LIMIT: "120",
+    QUESTION_BOTS: "seira-rai[bot],seira-roctis[bot]",
     GITHUB_APP_ID: APP_ID,
     GITHUB_APP_INSTALLATION_ID: INSTALLATION_ID,
     GITHUB_APP_PRIVATE_KEY: pkcs8Pem,

@@ -182,6 +182,34 @@ describe("questions in the status answer", () => {
     expect(h.d1.rows<{ comments_read_at: number | null }>("SELECT comments_read_at FROM issues")[0]?.comments_read_at).toBe(seconds(h));
   });
 
+  it("removes a question whose comment was deleted, and keeps it on a GitHub error", async () => {
+    const h = bugHarness();
+    const report = await fileReport(h);
+    const comment = h.github.addComment(report.number, ask("Delete me?"), RAI);
+    h.clock.advance(1000);
+    expect((await statusOf(h, [report.id]))[0]?.questions).toHaveLength(1);
+
+    h.github.fail.getComment = 500;
+    h.clock.advance(1000);
+    expect((await statusOf(h, [report.id]))[0]?.questions).toHaveLength(1);
+
+    h.github.fail.getComment = undefined;
+    h.github.comments.splice(h.github.comments.indexOf(comment), 1);
+    h.clock.advance(1000);
+    expect((await statusOf(h, [report.id]))[0]).toEqual({ id: report.id, status: "received", fixedIn: null });
+  });
+
+  it("removes a question whose comment no longer starts with the marker", async () => {
+    const h = bugHarness();
+    const report = await fileReport(h);
+    const comment = h.github.addComment(report.number, ask("Edit me?"), RAI);
+    h.clock.advance(1000);
+    expect((await statusOf(h, [report.id]))[0]?.questions).toHaveLength(1);
+    comment.body = `Note first\n${ask("Edit me?")}`;
+    h.clock.advance(1000);
+    expect((await statusOf(h, [report.id]))[0]).not.toHaveProperty("questions");
+  });
+
   it("reads no comments in a dry run", async () => {
     const h = bugHarness({ DRY_RUN: "true" });
     const report = await fileReport(h, INSTALL, { diagnostics: DIAGNOSTICS });
