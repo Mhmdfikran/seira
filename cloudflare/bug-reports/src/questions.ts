@@ -15,11 +15,13 @@ export function questionOf(body: string | null | undefined): string | null {
   let block = lead.slice(OPEN.length);
   const end = block.indexOf(CLOSE);
   if (end >= 0) block = block.slice(0, end);
-  let text = block
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const visible = Array.from(block.replace(/<!--[\s\S]*?(?:-->|$)/g, ""))
+    .filter((char) => {
+      const code = char.charCodeAt(0);
+      return code === 0x09 || code === 0x0a || code === 0x0d || (code >= 0x20 && code !== 0x7f);
+    })
+    .join("");
+  let text = visible.replace(/\s+/g, " ").trim();
   if (text.length > QUESTION_MAX) {
     let keep = QUESTION_MAX - 1;
     const last = text.charCodeAt(keep - 1);
