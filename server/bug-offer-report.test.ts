@@ -95,6 +95,29 @@ describe("a @devs report as a public issue (AC-01 to AC-05)", () => {
   });
 });
 
+describe("product words stay in a public report", () => {
+  const base = { installId: "abc", source: "bot" as const, appVersion: "0.1.178", platform: "linux" };
+  const diagnostics = "Engine: Claude (claude), model claude-sonnet-5\nproblem: your ChatGPT account (used by Codex)\nClaude Helper told Martin about Atlas";
+
+  it("keeps an engine name that a bot or a person is called, and still removes the rest of the name", () => {
+    const report = publicDevsReport({ ...base, description: "Claude Martin asked Codex and Claude Helper", diagnostics }, [],
+      { names: ["Claude Martin"], bots: ["Codex", "Claude", "Claude Helper", "Atlas"] });
+    expect(report.diagnostics).toBe("Engine: Claude (claude), model claude-sonnet-5\nproblem: your ChatGPT account (used by Codex)\n<bot> told <name> about <bot>");
+    expect(report.description).toBe("<name> asked Codex and <bot>");
+  });
+
+  it("keeps the words it is told to keep, and cleans the title with the same rule", () => {
+    const report = publicDevsReport({ ...base, description: "x", diagnostics, title: "Atlas cannot reach Codex for Martin" }, [],
+      { names: ["Claude Martin"], bots: ["Codex", "Atlas"], keep: ["atlas"] });
+    expect(report.diagnostics).toContain("about Atlas");
+    expect(report.title).toBe("Atlas cannot reach Codex for");
+  });
+
+  it("compares a whole name, so a longer name with a product word is still removed", () => {
+    expect(cleanReportText("Gemini Pro and Gemini", { bots: ["Gemini Pro", "Gemini"] })).toBe("<bot> and Gemini");
+  });
+});
+
 describe("a @devs report as a public issue (AC-09)", () => {
   it("drops the address and the install line, and cleans paths out of the diagnostics", () => {
     const report = publicDevsReport({ installId: "abc", source: "bot", description: "Pictures never load", appVersion: "0.1.178", platform: "linux",

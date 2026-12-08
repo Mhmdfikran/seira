@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 
 import { errorFingerprint, isSeiraTool, stepName, type ErrorFacts, type ErrorFingerprint } from "../shared/bug-offer.ts";
 import { conversationDiagnostics } from "./devs-report-issue.ts";
-import { GENERIC_REPORT_TITLE, cleanTitle, personNameParts, redactReportText, type DevsReportPayload } from "./devs-report.ts";
+import { GENERIC_REPORT_TITLE, cleanTitle, keepsName, personNameParts, redactReportText, type DevsReportPayload } from "./devs-report.ts";
 import { clip, oneLine } from "./host/text-clip.ts";
 
 export interface OfferReportInput {
@@ -61,7 +61,7 @@ function fragments(message: string): string[] {
 }
 
 /** The @devs redaction, then every name, address, path, file name and piece of the person's own words, removed. */
-export function cleanReportText(text: string, words: { names?: readonly string[]; bots?: readonly string[]; messages?: readonly string[]; secrets?: readonly string[] } = {}): string {
+export function cleanReportText(text: string, words: { names?: readonly string[]; bots?: readonly string[]; keep?: readonly string[]; messages?: readonly string[]; secrets?: readonly string[] } = {}): string {
   let out = redactReportText(text, words.secrets);
   for (const message of words.messages ?? []) {
     for (const part of [message.trim(), ...fragments(message)]) if (part.length >= 12 && out.includes(part)) out = out.split(part).join("«message text»");
@@ -77,7 +77,7 @@ export function cleanReportText(text: string, words: { names?: readonly string[]
   });
   out = out.replace(FILE_NAME, (_name, type: string) => `<file>.${type}`);
   const shown = (list: readonly string[] | undefined, label: string) => (list ?? []).map((name) => ({ name: name.trim(), label }))
-    .filter(({ name }) => name.length >= 2 && name.toLowerCase() !== "seira");
+    .filter(({ name }) => name.length >= 2 && !keepsName(name, words.keep));
   const seen = new Set<string>();
   const hidden = [...shown(words.names, "<name>"), ...shown(words.bots, "<bot>")].filter(({ name }) => !seen.has(name.toLowerCase()) && seen.add(name.toLowerCase()))
     .sort((a, b) => b.name.length - a.name.length);
@@ -140,7 +140,7 @@ export function buildOfferReport(input: OfferReportInput, secrets?: readonly str
 /** A @devs report as a public issue: no address, no install id, and names, paths, addresses and file names cleaned out of
  * the description and the diagnostics. The person's own words and the bot's summary stay, without those details: the person reads them before they send. Unless
  * `whole` (the person who runs the app), only this conversation's part of the diagnostics stays: the rest is server-wide. */
-export function publicDevsReport(payload: DevsReportPayload, secrets?: readonly string[], options: { names?: readonly string[]; bots?: readonly string[]; others?: readonly string[]; whole?: boolean } = {}): DevsReportPayload {
+export function publicDevsReport(payload: DevsReportPayload, secrets?: readonly string[], options: { names?: readonly string[]; bots?: readonly string[]; others?: readonly string[]; keep?: readonly string[]; whole?: boolean } = {}): DevsReportPayload {
   const { contactEmail: _email, contact: _contact, ...rest } = payload;
   const kept = options.whole ? rest.diagnostics : conversationDiagnostics(rest.diagnostics);
   const diagnostics = kept.split("\n").filter((line) => !/^\s*Install:\s/.test(line)).join("\n");
@@ -148,7 +148,7 @@ export function publicDevsReport(payload: DevsReportPayload, secrets?: readonly 
   const people = personNameParts(options.names ?? []);
   const bots = options.bots ?? [];
   const others = options.others ?? [];
-  const title = cleanTitle(rest.title, { redact: (text) => redactReportText(text, secrets), names: [...people, ...others, ...bots, rest.installId], max: LIMITS.title, sentence: false }) || GENERIC_REPORT_TITLE;
-  const clean = (text: string) => cleanReportText(text, { names: [...people, ...others], bots, secrets });
+  const title = cleanTitle(rest.title, { redact: (text) => redactReportText(text, secrets), names: [...people, ...others, ...bots, rest.installId], keep: options.keep, max: LIMITS.title, sentence: false }) || GENERIC_REPORT_TITLE;
+  const clean = (text: string) => cleanReportText(text, { names: [...people, ...others], bots, keep: options.keep, secrets });
   return { ...rest, title, description: clean(rest.description), diagnostics: clean(diagnostics) };
 }

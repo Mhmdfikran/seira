@@ -82,6 +82,8 @@ export interface DevsReportInput {
   names?: readonly string[];
   /** Every bot of this install, and the names of group chats and of the conversation: they stay out of the public title too. */
   hiddenNames?: readonly string[];
+  /** Words that stay in the public text although a name equals them: the engines of the reported bots. */
+  keep?: readonly string[];
   /** How many bots named in `about_bots` match no bot. */
   notFound?: number;
   bots: ReportedBot[];
@@ -190,6 +192,18 @@ function diagnose(input: DevsReportInput, redact: (text: string) => string): str
   return firstChars(redact(lines.join("\n")), DEVS_REPORT_LIMITS.diagnostics);
 }
 
+/** Product and engine names are not private: no name rule removes them, whatever a person or a bot is called. */
+export const PRODUCT_WORDS: ReadonlySet<string> = new Set([
+  "seira", "claude", "codex", "gemini", "chatgpt", "gpt", "openai", "anthropic", "google", "antigravity", "grok", "groq", "xai", "deepseek", "kimi", "qwen",
+  "mistral", "ollama", "openrouter", "opencode", "cursor", "copilot", "cline", "droid", "devin", "kiro", "hermes", "minimax", "cerebras", "llama", "meta",
+]);
+
+/** A name that is only a product word, or only a word in `keep`, stays in the text. */
+export function keepsName(name: string, keep: readonly string[] = []): boolean {
+  const lower = name.trim().toLowerCase();
+  return PRODUCT_WORDS.has(lower) || keep.some((word) => word.trim().toLowerCase() === lower);
+}
+
 /** The title of a report whose words leave nothing safe to show on a public issue. */
 export const GENERIC_REPORT_TITLE = "Bug report from Seira";
 const TITLE_MAX = 80;
@@ -217,13 +231,13 @@ export function ownHostNames(name = hostname()): string[] {
 /** One line for a public issue title: `text` with secrets redacted first, then its first line (and, by default, first
  * sentence) without URLs, host names, addresses, paths, account names or the given names, cut to `max` characters.
  * Empty when nothing safe is left. */
-export function cleanTitle(text: string | undefined, options: { redact: (text: string) => string; names?: readonly string[]; max?: number; sentence?: boolean }): string {
+export function cleanTitle(text: string | undefined, options: { redact: (text: string) => string; names?: readonly string[]; keep?: readonly string[]; max?: number; sentence?: boolean }): string {
   const max = options.max ?? TITLE_MAX;
   // Secrets go first, on the original text: another rule that cuts into a secret would leave a piece redaction cannot know.
   let line = options.redact(text ?? "").split(/\r?\n/).map((part) => part.trim()).find(Boolean) ?? "";
   line = line.replace(/«[^»]*»/g, " ");
   for (const unsafe of TITLE_UNSAFE) line = line.replace(unsafe, " ");
-  const names = [...new Set([...(options.names ?? []), ...ownHostNames()].map((name) => name.trim()).filter((name) => name.length >= 2 && name.toLowerCase() !== "seira"))].sort((a, b) => b.length - a.length);
+  const names = [...new Set([...(options.names ?? []), ...ownHostNames()].map((name) => name.trim()).filter((name) => name.length >= 2 && !keepsName(name, options.keep)))].sort((a, b) => b.length - a.length);
   for (const name of names) line = line.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "giu"), " ");
   line = line.replace(/[\p{Cc}`*_#<>|]+/gu, " ").replace(/\s+/g, " ").replace(/\s+([,;:])/g, "$1").replace(/([,;:])(?:\s*[,;:])+/g, "$1").trim();
   const end = options.sentence === false ? -1 : line.search(/[.!?](?:\s|$)/);
@@ -240,11 +254,11 @@ export function cleanTitle(text: string | undefined, options: { redact: (text: s
  * generic title when neither leaves one, so the relay never falls back to the description's first line. The names the
  * report knows (the people, this install, the bots) go out in the first pass, before the sentence and length cuts,
  * so a cut can never leave half of a name. */
-export function reportTitle(input: Pick<DevsReportInput, "summary" | "words" | "installId" | "bots" | "names" | "hiddenNames" | "kind">, redact: (text: string) => string): string {
+export function reportTitle(input: Pick<DevsReportInput, "summary" | "words" | "installId" | "bots" | "names" | "hiddenNames" | "keep" | "kind">, redact: (text: string) => string): string {
   const names = [...personNameParts(input.names ?? []), ...(input.hiddenNames ?? []), input.installId, ...input.bots.map((bot) => bot.name), ...(input.summary ? [input.summary.by] : [])];
   const feature = input.kind === "feature";
   const title = (text: string | undefined) => {
-    const clean = cleanTitle(feature ? withoutFeatureLabel(text) : text, { redact, names });
+    const clean = cleanTitle(feature ? withoutFeatureLabel(text) : text, { redact, names, keep: input.keep });
     return feature ? clean.charAt(0).toUpperCase() + clean.slice(1) : clean;
   };
   return title(input.summary?.text.wentWrong) || title(input.words) || GENERIC_REPORT_TITLE;

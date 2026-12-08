@@ -224,6 +224,9 @@ const iso = (at: number) => new Date(at).toISOString();
 function performanceLines(read: NonNullable<DevsReportsDeps["performance"]>, threadId: string, botIds: string[]): string[] {
   try { return read({ threadIds: [threadId], botIds }); } catch { return ["## Performance", "(timings unavailable)"]; }
 }
+/** The engine names of the reported bots, each word of them and the instance ids: no name rule removes them. */
+const engineWords = (bots: readonly ReportedBot[]) => [...new Set(bots.flatMap((bot) => [bot.engine, bot.instanceId, ...(bot.engine.match(/\p{L}{3,}/gu) ?? [])]))];
+
 /** A problem older than this before the @devs message is not what the person reports. */
 const FRESH_PROBLEM_MS = 30 * 60_000;
 /** Letters only, outside a to f: the relay turns digits and long runs of hex into "#", which would make every id the same. */
@@ -443,7 +446,7 @@ export function createDevsReports(deps: DevsReportsDeps) {
       installId: deps.installId, appVersion: deps.appVersion, platform: `${platform()} ${arch()}, ${runsOn}`, os: `${platform()} ${release()} ${arch()}`,
       runsOn, node: process.version, uptimeSeconds: Math.round(process.uptime()), language: deps.language(), now: now(),
       threadId: entry.threadId, messageId: entry.messageId, ...(groupId ? { groupId } : {}), where, message: entry.text, words: entry.words,
-      bots: shown, names: peopleNamed(store.activePath(entry.threadId)), hiddenNames: [...hidden.bots, ...hidden.others],
+      bots: shown, names: peopleNamed(store.activePath(entry.threadId)), hiddenNames: [...hidden.bots, ...hidden.others], keep: engineWords(shown),
       kind: "bot" in author ? author.summary.kind ?? "bug" : "bug", ...(named.missing ? { notFound: named.missing } : {}),
       ...("bot" in author ? { summary: { by: author.bot.name, text: author.summary } } : { noSummary: author.why }),
       problems, log, cloudComputers: cloudComputerCounters.lines(),
@@ -510,7 +513,7 @@ export function createDevsReports(deps: DevsReportsDeps) {
     const path = store.activePath(entry.threadId);
     // The one final title is made here, before the draft: the person reads it, the form carries it and the relay files it.
     const hidden = hiddenNames(entry.threadId);
-    const final = withFinalTitle(publicDevsReport(built.payload, secrets(), { names: peopleNamed(path), bots: hidden.bots, others: hidden.others, whole: person === OWNER }));
+    const final = withFinalTitle(publicDevsReport(built.payload, secrets(), { names: peopleNamed(path), bots: hidden.bots, others: hidden.others, keep: engineWords(built.bots), whole: person === OWNER }));
     const hint = fingerprintHint(entry, path, final);
     const payload = hint ? { ...final, fingerprint: hint } : final;
     const model = built.bots[0]?.model;
