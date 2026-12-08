@@ -18,6 +18,7 @@ export const reportSchema = z.object({
   platform: field(40),
   diagnostics: z.string().max(262_144),
   title: field(120).optional(),
+  kind: z.enum(["bug", "feature"]).optional(),
   fingerprint: z.object({ kind: hintPart, step: hintPart, frame: hintPart }).optional(),
   contactEmail: z.unknown().optional(),
   contact: z.unknown().optional(),

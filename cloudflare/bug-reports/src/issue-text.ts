@@ -7,6 +7,7 @@ export const commentMarker = (id: string) => `<!-- seira-report:${id} -->`;
 
 export interface ReportText {
   title: string | undefined;
+  kind: "bug" | "feature";
   description: string;
   diagnostics: string;
   appVersion: string;
@@ -68,6 +69,7 @@ export function issueBody(hash: string, text: ReportText) {
         "|---|---|",
         `| App version | \`${inline(text.appVersion)}\` |`,
         `| Platform | \`${inline(text.platform)}\` |`,
+        `| Kind | ${text.kind === "feature" ? "Feature request" : "Bug"} |`,
         `| Error fingerprint | \`${hash}\` |`,
         "",
         sections(description, diagnostics),
@@ -82,7 +84,7 @@ export function commentBody(id: string, text: ReportText) {
     (description, diagnostics) =>
       [
         commentMarker(id),
-        "Another report of this error.",
+        text.kind === "feature" ? "Another request for this feature." : "Another report of this error.",
         "",
         `App version \`${inline(text.appVersion)}\` · Platform \`${inline(text.platform)}\``,
         "",
