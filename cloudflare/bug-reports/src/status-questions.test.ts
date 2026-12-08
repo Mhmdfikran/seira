@@ -5,7 +5,7 @@ import { DIAGNOSTICS, bugHarness, validReport } from "./test-harness";
 type Harness = ReturnType<typeof bugHarness>;
 const INSTALL = "install-id-for-tests-0001";
 const RAI = { type: "Bot", login: "seira-rai[bot]" };
-const ask = (text: string) => `Thanks for the report.\n<!-- seira-ask -->${text}<!-- /seira-ask -->`;
+const ask = (text: string) => `<!-- seira-ask -->${text}<!-- /seira-ask -->\nThanks for the report.`;
 
 interface Entry {
   id: string;
