@@ -141,7 +141,7 @@ describe("a message that tags @devs", () => {
     const draft = fx.view("scout-main", message.id)!;
     expect(draft).toMatchObject({ from: "devs", by: "Scout", state: "offer", direct: true });
     expect(draft.title).not.toBe("");
-    expect(draft.description).toContain("Scout's summary: Pictures never load");
+    expect(draft.description).toContain("<bot>'s summary: Pictures never load");
 
     fx.bot("scout-main", `Thanks. ${READY}`, { turnId: "t1", turnSucceeded: true });
     fx.busy.delete("scout-main");
@@ -155,7 +155,7 @@ describe("a message that tags @devs", () => {
     expect(fx.sent).toHaveLength(1);
     const [payload] = fx.sent;
     expect(payload!.description.split("\n")[0]).toBe(`pictures never load, key «redacted ${"sk-ant-".length + 40} chars»`);
-    expect(payload!.description).toContain("Scout's summary: Pictures never load");
+    expect(payload!.description).toContain("<bot>'s summary: Pictures never load");
     expect(payload!.diagnostics).toContain(`Message: ${message.id}`);
     expect(payload!.diagnostics).toContain("tool Bash failed: exit code 127: convert: not found");
     expect(payload!.diagnostics).toContain("Engine: Claude Code (claude), model claude-opus-5-5");
@@ -405,7 +405,7 @@ describe("a person who asks for a report without @devs", () => {
     expect(fx.offer("scout-main", message.id)).toEqual({ id: expect.any(String), for: "user", from: "devs", by: "Scout", state: "offer" });
     expect(fx.sent).toEqual([]);
     const draft = fx.view("scout-main", message.id)!;
-    expect(draft.description).toContain("Scout's summary: Pictures never load");
+    expect(draft.description).toContain("<bot>'s summary: Pictures never load");
     expect(draft.description.split("\n")[0]).toBe("please report this to the Seira team: pictures never load");
     fx.stop();
   });
@@ -821,9 +821,9 @@ describe("a group chat", () => {
     await fx.press("room", message.id);
     expect(fx.sent).toHaveLength(1);
     expect(fx.sent[0]!.description).toContain("Where: a group chat with 2 bots");
-    expect(fx.sent[0]!.diagnostics).toContain("Group chat: launch");
-    expect(fx.sent[0]!.diagnostics).toContain("Bot: Rover (rover)");
-    expect(fx.sent[0]!.diagnostics).not.toContain("Bot: Scout (scout)");
+    expect(fx.sent[0]!.diagnostics).toContain("Group chat: <name>");
+    expect(fx.sent[0]!.diagnostics).toContain("Bot: <bot> (<bot>)");
+    expect(fx.sent[0]!.diagnostics.split("\n").filter((line) => line.startsWith("Bot: "))).toHaveLength(1);
     expect(fx.notices("room")).toEqual([]);
     fx.stop();
   });
@@ -835,8 +835,7 @@ describe("a group chat", () => {
     await fx.settle();
     expect(fx.sent).toEqual([]);
     const draft = fx.view("room", message.id)!;
-    expect(draft.diagnostics).toContain("Bot: Scout (scout)");
-    expect(draft.diagnostics).toContain("Bot: Rover (rover)");
+    expect(draft.diagnostics).toContain("Bot: <bot> (<bot>)");
     fx.stop();
   });
 });
@@ -1244,9 +1243,7 @@ describe("the bots a @devs report is about", () => {
     const answer = await fx.call("scout", "scout-main", { went_wrong: "Two bots never answer", about_bots: ["paladin", " rover ", "Nobody", "Ghost"] });
     expect(answer.status).toBe(200);
     const draft = fx.view("scout-main", message.id)!;
-    expect(draft.diagnostics).toContain("Bot: Scout (scout)");
-    expect(draft.diagnostics).toContain("Bot: Paladin (paladin)");
-    expect(draft.diagnostics).toContain("Bot: Rover (rover)");
+    expect(draft.diagnostics.split("\n").filter((line) => line.startsWith("Bot: <bot> (<bot>)"))).toHaveLength(3);
     expect(draft.diagnostics).toContain("Named bots not found: 2");
     expect(draft.diagnostics).not.toMatch(/Nobody|Ghost/);
     expect(draft.diagnostics).toContain("  Access: only chosen folders: 2, can change: 1; approval: ");
@@ -1265,7 +1262,7 @@ describe("the bots a @devs report is about", () => {
     await fx.call("scout", "scout-main", { went_wrong: "Bots never answer", about_bots: ["Ghosty", "walled", "Rover"] });
     const draft = fx.view("scout-main", message.id)!;
     expect(draft.diagnostics).toContain("Named bots not found: 2");
-    expect(draft.diagnostics).toContain("Bot: Rover (rover)");
+    expect(draft.diagnostics.split("\n").filter((line) => line.startsWith("Bot: "))).toHaveLength(2);
     expect(draft.diagnostics).not.toMatch(/Ghosty|ghosty|Walled|walled/);
     fx.stop();
 

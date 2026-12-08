@@ -128,7 +128,7 @@ it("makes one draft with the bot's report_bug summary and the facts, redacted, s
   expect(draft).toMatchObject({ id: offer.id, from: "devs", by: "Scout", state: "offer", direct: true });
   expect(draft.title).not.toBe("");
   expect(draft.description.split("\n")[0]).toBe(`pictures never load (my key is «redacted ${KEY.length} chars»)`);
-  expect(draft.description).toContain("Scout's summary: Pictures never load");
+  expect(draft.description).toContain("<bot>'s summary: Pictures never load");
   expect(draft.diagnostics).toContain(`Conversation: ${scout.threadId}`);
   expect(draft.diagnostics).not.toMatch(/^\s*Install:/m);
   for (const secret of [KEY, TOKEN]) expect(JSON.stringify(draft)).not.toContain(secret);
@@ -149,10 +149,10 @@ it("makes one draft with the bot's report_bug summary and the facts, redacted, s
   expect(report!.description).toBe(draft.description);
   expect(report!.description).toContain("Steps to reproduce: 1. Attach a picture\n2. Send it");
   expect(report!.diagnostics).toContain(`Conversation: ${scout.threadId}`);
-  expect(report!.diagnostics).toContain("Bot: Scout");
+  expect(report!.diagnostics).toContain("Bot: <bot>");
   expect(report!.diagnostics).toMatch(/Engine: Verification fixture \(claude\), model /);
   expect(report!.diagnostics).toContain("tool Bash failed: convert: command not found");
-  expect(report!.diagnostics).toContain("Summary from a bot: yes, by Scout (report_bug)");
+  expect(report!.diagnostics).toContain("Summary from a bot: yes, by <bot> (report_bug)");
   const whole = JSON.stringify(report);
   for (const secret of [KEY, TOKEN]) expect(whole).not.toContain(secret);
   expect(whole).not.toContain("ada@example.com");
@@ -240,7 +240,7 @@ it("makes one draft with the bot's report_bug summary for a plain ask without @d
   const draft = (await api("GET", `/api/bug-reports/drafts/${offer.id}`)).body as Draft;
   expect(draft).toMatchObject({ id: offer.id, from: "devs", by: "Scout", state: "offer", direct: true });
   expect(draft.description.split("\n")[0]).toBe(asked);
-  expect(draft.description).toContain("Scout's summary: The password card never showed up");
+  expect(draft.description).toContain("<bot>'s summary: The password card never showed up");
   expect(received).toHaveLength(before);
 
   const sent = await api("POST", `/api/bug-reports/drafts/${offer.id}/send`, {});

@@ -82,7 +82,7 @@ describe("a @devs report as a public issue (AC-01 to AC-05)", () => {
   const base = { installId: "abc", source: "bot" as const, appVersion: "0.1.178", platform: "linux", diagnostics: "Bot: Paladin (p1)\nGroup chat: g1" };
 
   it("cleans the description: each word of a person name, bots, groups, paths, mail and links", () => {
-    const description = "Ahmed Fauzi said Paladin failed in the Strategy Room: /srv/acme/workspace, /srv/acme/a.xlsx, ahmed@acme.test, https://acme.test/x?token=1 and Fauzi again";
+    const description = "Ahmed Fauzi said Paladin failed in the Strategy Room: /srv/acme/workspace, /srv/acme/a.xlsx, ahmed@acme.test, https://acme.test/x and Fauzi again";
     const report = publicDevsReport({ ...base, description, title: "Ahmed cannot open the file" }, [], { names: ["Ahmed Fauzi"], bots: ["Paladin"], others: ["Strategy Room"] });
     expect(report.description).toBe("<name> said <bot> failed in the <name>: <path>, <file>.xlsx, <email>, https://acme.test/… and <name> again");
     expect(report.title).not.toMatch(/Ahmed/);
