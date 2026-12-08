@@ -49,7 +49,7 @@ function fixture(options: { send?: DevsReportsDeps["send"]; outcomes?: SendOutco
   const busy = new Set<string>();
   const bots = [SCOUT];
   const store = {
-    bots, sections: [],
+    bots, groups: [], sections: [],
     bot: (id: string) => bots.find((bot) => bot.id === id) ?? null,
     botByThread: (threadId: string) => bots.find((bot) => bot.threadId === threadId) ?? (threadId === "room" ? SCOUT : null),
     groupByThread: () => undefined,

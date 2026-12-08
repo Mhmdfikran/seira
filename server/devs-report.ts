@@ -33,9 +33,13 @@ export interface DevsReportPayload {
   title?: string;
   /** What the relay groups reports by: one open issue per fingerprint, later reports become comments. */
   fingerprint?: ErrorFingerprint;
+  /** `feature`: the person asks for something Seira does not do. The relay files it as a feature request. */
+  kind?: ReportKind;
 }
 
-export interface BotSummary { wentWrong: string; seen?: string; steps?: string }
+export type ReportKind = "bug" | "feature";
+
+export interface BotSummary { wentWrong: string; seen?: string; steps?: string; kind?: ReportKind; aboutBots?: readonly string[] }
 
 export interface ReportedBot {
   id: string;
@@ -47,6 +51,11 @@ export interface ReportedBot {
   variant?: string;
   health?: string;
   apps?: string;
+  /** Folder access without a path, e.g. "every folder" or "only chosen folders: 2, can change: 1". */
+  access?: string;
+  approval?: string;
+  /** Whether the bot's runs are boxed. */
+  boxed?: "yes" | "no" | "unknown";
 }
 
 export interface DevsReportInput {
@@ -68,8 +77,13 @@ export interface DevsReportInput {
   message: string;
   /** Their words without the tag. */
   words: string;
+  kind?: ReportKind;
   /** The people in the conversation: their names stay out of the public title (see `reportTitle`). */
   names?: readonly string[];
+  /** Every bot of this install, and the names of group chats and of the conversation: they stay out of the public title too. */
+  hiddenNames?: readonly string[];
+  /** How many bots named in `about_bots` match no bot. */
+  notFound?: number;
   bots: ReportedBot[];
   summary?: { by: string; text: BotSummary };
   /** Why no bot wrote a summary. */
@@ -156,12 +170,15 @@ function diagnose(input: DevsReportInput, redact: (text: string) => string): str
     ...(input.language ? [`Language: ${input.language}`] : []), `Install: ${input.installId}`,
     "", "## Conversation", `Conversation: ${input.threadId}`, `Message: ${input.messageId}`, ...(input.groupId ? [`Group chat: ${input.groupId}`] : []),
     `Summary from a bot: ${input.summary ? `yes, by ${input.summary.by} (report_bug)` : `no, ${input.noSummary ?? "none was written"}`}`,
+    ...(input.notFound ? [`Named bots not found: ${input.notFound}`] : []),
   ];
   for (const bot of input.bots) {
     lines.push(`Bot: ${bot.name} (${bot.id})`, `  Engine: ${bot.engine} (${bot.instanceId}), model ${bot.model || "default"}${bot.effort ? `, effort ${bot.effort}` : ""}${bot.variant ? `, variant ${bot.variant}` : ""}`);
     if (bot.health) lines.push(`  Engine status: ${bot.health}`);
     if (bot.apps) lines.push(`  Connected apps: ${bot.apps}`);
+    if (bot.access) lines.push(`  Access: ${bot.access}; approval: ${bot.approval ?? "unknown"}; boxed: ${bot.boxed ?? "unknown"}`);
   }
+  if (input.kind === "feature") return firstChars(redact(lines.join("\n")), DEVS_REPORT_LIMITS.diagnostics);
   lines.push("", "## Recent problems in this conversation, newest last");
   const problems = input.problems.slice(-DEVS_REPORT_LIMITS.problems).map((line) => oneLine(redact(line), DEVS_REPORT_LIMITS.problemChars));
   lines.push(...(problems.length ? problems : ["(none)"]));
@@ -223,9 +240,26 @@ export function cleanTitle(text: string | undefined, options: { redact: (text: s
  * generic title when neither leaves one, so the relay never falls back to the description's first line. The names the
  * report knows (the people, this install, the bots) go out in the first pass, before the sentence and length cuts,
  * so a cut can never leave half of a name. */
-export function reportTitle(input: Pick<DevsReportInput, "summary" | "words" | "installId" | "bots" | "names">, redact: (text: string) => string): string {
-  const names = [...(input.names ?? []), input.installId, ...input.bots.map((bot) => bot.name), ...(input.summary ? [input.summary.by] : [])];
-  return cleanTitle(input.summary?.text.wentWrong, { redact, names }) || cleanTitle(input.words, { redact, names }) || GENERIC_REPORT_TITLE;
+export function reportTitle(input: Pick<DevsReportInput, "summary" | "words" | "installId" | "bots" | "names" | "hiddenNames" | "kind">, redact: (text: string) => string): string {
+  const names = [...personNameParts(input.names ?? []), ...(input.hiddenNames ?? []), input.installId, ...input.bots.map((bot) => bot.name), ...(input.summary ? [input.summary.by] : [])];
+  const feature = input.kind === "feature";
+  const title = (text: string | undefined) => {
+    const clean = cleanTitle(feature ? withoutFeatureLabel(text) : text, { redact, names });
+    return feature ? clean.charAt(0).toUpperCase() + clean.slice(1) : clean;
+  };
+  return title(input.summary?.text.wentWrong) || title(input.words) || GENERIC_REPORT_TITLE;
+}
+
+/** A person name and each word of 3 or more letters in it: a first name alone must not reach a public issue. */
+export function personNameParts(names: readonly string[]): string[] {
+  return [...new Set(names.flatMap((name) => [name.trim(), ...name.split(/[^\p{L}\p{N}]+/u).filter((word) => /\p{L}{3}/u.test(word))]).filter(Boolean))];
+}
+
+const FEATURE_LABEL = /^\s*([^:\n]{1,40}):\s*/;
+/** The text without a leading label such as "Feature request, not a bug:". */
+function withoutFeatureLabel(text: string | undefined): string | undefined {
+  const label = text === undefined ? null : FEATURE_LABEL.exec(text);
+  return text !== undefined && label && /feature|fitur/i.test(label[1]!) ? text.slice(label[0].length) : text;
 }
 
 export function buildDevsReport(input: DevsReportInput, secrets: readonly string[] = environmentSecrets()): DevsReportPayload {
@@ -240,6 +274,7 @@ export function buildDevsReport(input: DevsReportInput, secrets: readonly string
     platform: singleLine(input.platform),
     diagnostics: diagnose(input, redact),
     title,
+    kind: input.kind ?? "bug",
     ...(contact ? Object.fromEntries(CONTACT_FIELDS.map((name) => [name, contact])) : {}),
   };
 }

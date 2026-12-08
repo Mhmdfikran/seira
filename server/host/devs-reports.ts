@@ -18,16 +18,17 @@
 // and on a Cloud, so nothing ever has to reach this server, or wake a sleeping Cloud. Once it runs the fix's release, and
 // the team's answer says it may (never a former customer's Cloud), the person gets one line in the chat they reported in,
 // "Fixed in 0.1.x. Want to try again?", with one notification, and the bot's next turn there is told why. Never twice.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { arch, platform, release } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 
-import { bugIssueUrl, isSeiraTool, seiraOwnsError, type BugDraftView, type ErrorFacts } from "../../shared/bug-offer.ts";
+import { bugIssueUrl, isSeiraTool, seiraOwnsError, type BugDraftView, type ErrorFacts, type ErrorFingerprint } from "../../shared/bug-offer.ts";
 import { tagsDevs, withoutDevsTags } from "../../shared/devs-mention.ts";
 import { versionAtLeast, type BugOffer, type BugReportStatus } from "../../shared/devs-report-status.ts";
+import { approvalModeFor } from "../../shared/approval-mode.ts";
 import { failedTurnCause } from "../../shared/failed-turn.ts";
 import { splitTranscriptCitations } from "../../src/lib/citations.ts";
 import { PASTED_TEXT_CLOSE, PASTED_TEXT_OPEN } from "../../src/lib/composer-attachments.ts";
@@ -35,7 +36,7 @@ import { writeFileAtomic } from "../atomic.ts";
 import { buildOfferReport, publicDevsReport, type OfferReportInput } from "../bug-offer-report.ts";
 import { startDueTimer } from "../due-timer.ts";
 import type { ProviderSnapshot } from "../contracts.ts";
-import { buildDevsReport, environmentSecrets, redactReportText, type BotSummary, type DevsReportPayload, type ReportedBot } from "../devs-report.ts";
+import { buildDevsReport, environmentSecrets, GENERIC_REPORT_TITLE, redactReportText, type BotSummary, type DevsReportPayload, type ReportedBot } from "../devs-report.ts";
 import { bugReportIssueUrl, withFinalTitle } from "../devs-report-issue.ts";
 import { BUG_REPORT_STATUS_MAX_IDS, type ReportStatusAnswer, type ReportStatusQuestion, type SendOutcome } from "../devs-report-send.ts";
 import { DEVS_REPORT_PATH } from "../drivers/agents-devs-tools.ts";
@@ -44,7 +45,7 @@ import type { RecentLog } from "../recent-log.ts";
 import { PASS } from "../routes/table.ts";
 import { serverLine, type LineLanguage } from "../server-lines.ts";
 import { cloudComputerCounters } from "../cloud-computer-counters.ts";
-import type { BotRecord, Message, Store, StoreChange } from "../store.ts";
+import { UNTITLED_TASK, UNTITLED_THREAD, type BotRecord, type Message, type Store, type StoreChange } from "../store.ts";
 import { draftLine, droppedLine, fullLine, laterLine, readyLine, refusedLine } from "./devs-report-words.ts";
 import { clip } from "./text-clip.ts";
 
@@ -92,7 +93,8 @@ const waitingSchema = z.object({ messageId: id, threadId: id, at: z.number(), te
 const draftId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 const fingerprintSchema = z.object({ kind: z.string().max(200), step: z.string().max(200).optional(), frame: z.string().max(200).optional() });
 const payloadSchema = z.object({ installId: z.string(), source: z.literal("bot"), description: z.string(), appVersion: z.string(), platform: z.string(),
-  diagnostics: z.string(), contactEmail: z.string().optional(), contact: z.string().optional(), title: z.string().max(200).optional(), fingerprint: fingerprintSchema.optional() });
+  diagnostics: z.string(), contactEmail: z.string().optional(), contact: z.string().optional(), title: z.string().max(200).optional(), fingerprint: fingerprintSchema.optional(),
+  kind: z.enum(["bug", "feature"]).optional() });
 const queuedSchema = z.object({ messageId: id, threadId: id, payload: payloadSchema, firstAt: z.number(), attempts: z.number().int().min(0), nextAt: z.number(),
   /** Who wrote @devs, so a later try's line reads in their language. */
   person: z.string().max(200).optional(),
@@ -113,6 +115,7 @@ const fileSchema = z.object({ version: z.literal(1), waiting: z.array(waitingSch
   tracked: z.array(trackedSchema).max(MAX_TRACKED).optional(), drafts: z.array(draftSchema).max(MAX_DRAFTS).optional(), offered: z.array(offeredSchema).max(MAX_OFFERED).optional() });
 const bodySchema = z.object({
   went_wrong: z.string().trim().min(1).max(2_000), you_saw: z.string().trim().max(3_000).optional(), steps: z.string().trim().max(2_000).optional(),
+  kind: z.enum(["bug", "feature"]).optional(), about_bots: z.array(z.string().trim().max(100)).max(4).optional(),
 }).strict();
 
 type Waiting = z.infer<typeof waitingSchema> & { answered?: boolean; offered?: boolean; restored?: boolean };
@@ -128,7 +131,7 @@ export type DraftRefusal = { error: "gone" } | { error: "busy" } | { error: "ref
 
 export interface DevsReportsDeps {
   dataDir: string;
-  store: Pick<Store, "bots" | "sections" | "bot" | "botByThread" | "groupByThread" | "projectBotForTask" | "activePath" | "appendMessage" | "patchMessage" | "onChange">;
+  store: Pick<Store, "bots" | "groups" | "sections" | "bot" | "botByThread" | "groupByThread" | "projectBotForTask" | "activePath" | "appendMessage" | "patchMessage" | "onChange">;
   installId: string;
   appVersion: string;
   /** Where this server runs, as the team reads it: desktop app, My Cloud, Team Cloud… */
@@ -154,6 +157,10 @@ export interface DevsReportsDeps {
   reactorOf?(senderId: string | undefined): string | null;
   /** Names of this workspace's people: removed from a report wherever they appear. */
   personNames?(): string[];
+  /** A bot's folder access as counts, never paths; null: the bot has no folder setting. */
+  folderAccess?(botId: string): { limited: boolean; folders: number; writable: number } | null;
+  /** Whether a bot's runs are boxed now; absent: unknown. */
+  boxed?(botId: string): boolean;
   /** The relay takes a report in one click; false: the person opens a prefilled issue form and submits it there. */
   direct?: boolean;
   /** How often to ask about open reports (tests and fixtures; STATUS_EVERY_MS otherwise). */
@@ -212,26 +219,36 @@ const iso = (at: number) => new Date(at).toISOString();
 function performanceLines(read: NonNullable<DevsReportsDeps["performance"]>, threadId: string, botIds: string[]): string[] {
   try { return read({ threadIds: [threadId], botIds }); } catch { return ["## Performance", "(timings unavailable)"]; }
 }
+/** A problem older than this before the @devs message is not what the person reports. */
+const FRESH_PROBLEM_MS = 30 * 60_000;
+/** Letters only, outside a to f: the relay turns digits and long runs of hex into "#", which would make every id the same. */
+const opaque = (text: string) => Array.from(createHash("sha256").update(text).digest().subarray(0, 16), (byte) => String.fromCharCode(103 + (byte % 20))).join("");
 const firstLine = (text: string | undefined) => (text ?? "").split("\n").map((line) => line.trim()).find(Boolean) ?? "";
 
 /** What went wrong in this conversation lately, as rows the server wrote: failed turns, failed tools, stops, notices. */
 export function conversationProblems(lines: readonly Message[]): string[] {
-  const found: string[] = [];
+  return problemRows(lines).map((row) => row.text);
+}
+
+/** The same rows with the time each one was written. */
+function problemRows(lines: readonly Message[]): Array<{ at: number; text: string }> {
+  const found: Array<{ at: number; text: string }> = [];
   for (const line of lines.slice(-SCANNED_LINES)) {
     const at = iso(line.at);
+    const add = (text: string) => found.push({ at: line.at, text });
     if (line.kind === "activity" && line.tool) {
       const { name } = line.tool;
       const cause = failedTurnCause(name);
-      if (cause !== null) found.push(`${at} turn failed: ${cause}${line.tool.setup ? " (needs setup)" : ""}`);
-      else if (/^(stopped|notice|recovery):/.test(name)) found.push(`${at} ${name}`);
+      if (cause !== null) add(`${at} turn failed: ${cause}${line.tool.setup ? " (needs setup)" : ""}`);
+      else if (/^(stopped|notice|recovery):/.test(name)) add(`${at} ${name}`);
       else if (line.tool.ok === false) {
         const detail = clip(firstLine(line.tool.output), 200);
-        found.push(`${at} tool ${name} failed${detail ? `: ${detail}` : ""}`);
+        add(`${at} tool ${name} failed${detail ? `: ${detail}` : ""}`);
       }
     } else if (line.role === "bot" && line.kind === "text" && line.turnSucceeded === false) {
-      found.push(`${at} turn ${line.turnId ?? ""} ended without success`.replace("  ", " "));
+      add(`${at} turn ${line.turnId ?? ""} ended without success`.replace("  ", " "));
     } else if (line.role === "user" && line.requestCancelled) {
-      found.push(`${at} the person's request was stopped`);
+      add(`${at} the person's request was stopped`);
     }
   }
   return found;
@@ -366,8 +383,30 @@ export function createDevsReports(deps: DevsReportsDeps) {
     const grants = effective.connectorTools ? Object.keys(effective.connectorTools) : null;
     const apps = !deps.appsReady() ? "not set up" : effective.composio === false ? "off for this bot"
       : grants === null ? "on, every connected app" : grants.length ? `on: ${grants.slice(0, 12).join(", ")}` : "on, no app granted";
+    const folders = deps.folderAccess?.(bot.id);
+    const access = folders ? folders.limited ? `only chosen folders: ${folders.folders}, can change: ${folders.writable}` : "every folder" : "unknown";
+    const boxed = deps.boxed ? deps.boxed(bot.id) ? "yes" : "no" : "unknown";
     return { id: bot.id, name: bot.name, engine: engine?.name ?? "unknown engine", instanceId, model, ...(effort ? { effort } : {}),
-      ...(variant ? { variant } : {}), health: engine ? health(engine.snapshot) : "not installed", apps };
+      ...(variant ? { variant } : {}), health: engine ? health(engine.snapshot) : "not installed", apps, access, approval: approvalModeFor(effective), boxed };
+  }
+
+  /** The bots a report names in `about_bots`, by id or by exact name of this install's bots; `missing` counts the names that match none. */
+  function namedBots(names: readonly string[]): { found: BotRecord[]; missing: number } {
+    const found: BotRecord[] = [];
+    let missing = 0;
+    for (const raw of names) {
+      const name = raw.trim().toLowerCase();
+      const match = name ? store.bots.find((bot) => bot.id === raw.trim()) ?? store.bots.find((bot) => bot.name.trim().toLowerCase() === name) : undefined;
+      if (match) found.push(match); else missing += 1;
+    }
+    return { found, missing };
+  }
+
+  /** Names a public report must not show: every bot of this install, and (as `others`) group chats and this conversation's own title. */
+  function hiddenNames(threadId: string): { bots: string[]; others: string[] } {
+    const titles = [...store.bots, ...store.groups].flatMap((owner) => (owner.tasks ?? []).filter((task) => task.threadId === threadId).map((task) => task.title));
+    const others = [...store.groups.map((group) => group.name), ...titles].map((name) => (name ?? "").trim()).filter((name) => name && name !== UNTITLED_TASK && name !== UNTITLED_THREAD);
+    return { bots: store.bots.map((bot) => bot.name), others };
   }
 
   /** After the @devs message: the bots that spoke in a group chat, else the conversation's own bot. */
@@ -379,14 +418,17 @@ export function createDevsReports(deps: DevsReportsDeps) {
       const spoke = new Set(after.flatMap((line) => (line.from?.botId ? [line.from.botId] : [])));
       const members = group.memberIds.map((member) => store.bot(member)).filter((bot): bot is BotRecord => Boolean(bot && !bot.hidden));
       const chosen = "bot" in author ? [author.bot] : members.filter((bot) => spoke.has(bot.id));
-      return { bots: (chosen.length ? chosen : members).slice(0, 6), where: `the group chat "${group.name}" with ${members.length} bot${members.length === 1 ? "" : "s"}`, groupId: group.id };
+      return { bots: (chosen.length ? chosen : members).slice(0, 6), where: `a group chat with ${members.length} bot${members.length === 1 ? "" : "s"}`, groupId: group.id };
     }
     const owner = "bot" in author ? author.bot : store.botByThread(entry.threadId);
-    return { bots: owner ? [owner] : [], where: owner ? `a chat with ${owner.name}` : "a conversation" };
+    return { bots: owner ? [owner] : [], where: owner ? "a direct chat with a bot" : "a conversation" };
   }
 
   function build(entry: Waiting, author: Author): { payload: DevsReportPayload; bots: ReportedBot[]; problems: number; log: number } {
-    const { bots, where, groupId } = botsFor(entry, author);
+    const { bots: chat, where, groupId } = botsFor(entry, author);
+    const named = namedBots("bot" in author ? author.summary.aboutBots ?? [] : []);
+    const bots = [...new Map([...chat, ...named.found].map((bot) => [bot.id, bot])).values()].slice(0, 6);
+    const hidden = hiddenNames(entry.threadId);
     const runsOn = deps.runsOn;
     const problems = conversationProblems(store.activePath(entry.threadId)), log = deps.recentLog();
     const shown = bots.map((bot) => reported(bot, entry.threadId));
@@ -394,7 +436,8 @@ export function createDevsReports(deps: DevsReportsDeps) {
       installId: deps.installId, appVersion: deps.appVersion, platform: `${platform()} ${arch()}, ${runsOn}`, os: `${platform()} ${release()} ${arch()}`,
       runsOn, node: process.version, uptimeSeconds: Math.round(process.uptime()), language: deps.language(), now: now(),
       threadId: entry.threadId, messageId: entry.messageId, ...(groupId ? { groupId } : {}), where, message: entry.text, words: entry.words,
-      bots: shown, names: peopleNamed(store.activePath(entry.threadId)),
+      bots: shown, names: peopleNamed(store.activePath(entry.threadId)), hiddenNames: [...hidden.bots, ...hidden.others],
+      kind: "bot" in author ? author.summary.kind ?? "bug" : "bug", ...(named.missing ? { notFound: named.missing } : {}),
       ...("bot" in author ? { summary: { by: author.bot.name, text: author.summary } } : { noSummary: author.why }),
       problems, log, cloudComputers: cloudComputerCounters.lines(),
       ...(deps.performance ? { performance: performanceLines(deps.performance, entry.threadId, bots.map((bot) => bot.id)) } : {}),
@@ -459,12 +502,30 @@ export function createDevsReports(deps: DevsReportsDeps) {
     const built = build(entry, author);
     const path = store.activePath(entry.threadId);
     // The one final title is made here, before the draft: the person reads it, the form carries it and the relay files it.
-    const payload = withFinalTitle(publicDevsReport(built.payload, secrets(), { names: peopleNamed(path), whole: person === OWNER }));
+    const hidden = hiddenNames(entry.threadId);
+    const final = withFinalTitle(publicDevsReport(built.payload, secrets(), { names: peopleNamed(path), bots: hidden.bots, others: hidden.others, whole: person === OWNER }));
+    const hint = fingerprintHint(entry, path, final);
+    const payload = hint ? { ...final, fingerprint: hint } : final;
     const model = built.bots[0]?.model;
     return keepDraft({ id: newDraftId(), threadId: entry.threadId, anchorId: entry.messageId, for: person,
       ...(entry.sender?.id ? { sender: entry.sender.id } : {}), from: "devs", ...("bot" in author ? { by: author.bot.name } : {}), at: now(),
       title: payload.title ?? "", state: "offer", payload, activity: built.problems + built.log, ...(model ? { model: clip(model, 200) } : {}),
       ...(entry.words ? { words: clip(entry.words.replace(/\s+/g, " ").trim(), 300) } : {}) });
+  }
+
+  /** What the relay groups this report by. A bug with a problem written since the person's previous message keeps the relay's own
+   * choice (the newest problem). Any other report gets its own title, so an older problem of the conversation never merges two reports. */
+  function fingerprintHint(entry: Waiting, path: readonly Message[], payload: DevsReportPayload): ErrorFingerprint | undefined {
+    const feature = payload.kind === "feature";
+    if (!feature) {
+      const index = path.findIndex((line) => line.id === entry.messageId);
+      const previous = (index < 0 ? path.filter((line) => line.at < entry.at) : path.slice(0, index))
+        .findLast((line) => line.role === "user" && line.kind === "text" && !line.peerAsk && !line.aside && !line.automated);
+      if (problemRows(path).some((row) => row.at > (previous?.at ?? -1) && row.at >= entry.at - FRESH_PROBLEM_MS)) return undefined;
+    }
+    const title = payload.title ?? "";
+    const step = title === GENERIC_REPORT_TITLE ? `message ${opaque(entry.messageId)}` : title.toLowerCase().slice(0, 200);
+    return { kind: feature ? "feature request" : "report", step };
   }
 
   /** The bot-written report about one error in this conversation, with the facts the server has about it. */
@@ -804,9 +865,10 @@ export function createDevsReports(deps: DevsReportsDeps) {
       if (ctx.path !== DEVS_REPORT_PATH) return PASS;
       if (ctx.method !== "POST") return ctx.json(ctx.res, 405, { error: "method not allowed" });
       const body = bodySchema.safeParse(await ctx.readBody());
-      if (!body.success) return ctx.json(ctx.res, 400, { error: "report_bug needs went_wrong (up to 2,000 characters), and may add you_saw and steps." });
-      const { went_wrong: wentWrong, you_saw: seenByBot, steps } = body.data;
-      const answer = fromBot(ctx.botId, ctx.threadId, { wentWrong, ...(seenByBot ? { seen: seenByBot } : {}), ...(steps ? { steps } : {}) });
+      if (!body.success) return ctx.json(ctx.res, 400, { error: "report_bug needs went_wrong (up to 2,000 characters), and may add you_saw, steps, kind and about_bots." });
+      const { went_wrong: wentWrong, you_saw: seenByBot, steps, kind, about_bots: aboutBots } = body.data;
+      const answer = fromBot(ctx.botId, ctx.threadId, { wentWrong, ...(seenByBot ? { seen: seenByBot } : {}), ...(steps ? { steps } : {}),
+        ...(kind ? { kind } : {}), ...(aboutBots?.length ? { aboutBots } : {}) });
       return ctx.json(ctx.res, answer.status, answer.status === 200 ? { text: answer.text } : { error: answer.text });
     },
     tick,

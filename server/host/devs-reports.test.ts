@@ -42,6 +42,7 @@ function fixture(options: { dataDir?: string; sections?: string[]; outcomes?: Se
   const groups = [{ id: "launch", name: "Launch", threadId: "room", memberIds: ["scout", "rover"] }];
   const store = {
     bots,
+    groups,
     sections: options.sections ?? [],
     bot: (id: string) => bots.find((bot) => bot.id === id) ?? null,
     botByThread: (threadId: string) => bots.find((bot) => bot.threadId === threadId) ?? null,
@@ -815,7 +816,7 @@ describe("a group chat", () => {
     expect(fx.offer("room", message.id)).toMatchObject({ by: "Rover", state: "offer" });
     await fx.press("room", message.id);
     expect(fx.sent).toHaveLength(1);
-    expect(fx.sent[0]!.description).toContain("Where: the group chat \"Launch\" with 2 bots");
+    expect(fx.sent[0]!.description).toContain("Where: a group chat with 2 bots");
     expect(fx.sent[0]!.diagnostics).toContain("Group chat: launch");
     expect(fx.sent[0]!.diagnostics).toContain("Bot: Rover (rover)");
     expect(fx.sent[0]!.diagnostics).not.toContain("Bot: Scout (scout)");
