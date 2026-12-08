@@ -210,6 +210,47 @@ describe("questions in the status answer", () => {
     expect((await statusOf(h, [report.id]))[0]).not.toHaveProperty("questions");
   });
 
+  it("reads the comments of at most 2 open issues in one request", async () => {
+    const h = bugHarness();
+    const ids: string[] = [];
+    for (const n of [1, 2, 3, 4, 5]) ids.push((await fileReport(h, INSTALL, { description: `Failure number ${n}.`, diagnostics: `Error kind ${"x".repeat(n)}\n    at f${n} (/srv/a${n}.js:1:1)` })).id);
+    h.clock.advance(1000);
+    expect(h.github.issues.size).toBe(5);
+    const lists = () => h.github.requests.filter((request) => request.method === "GET" && request.path.endsWith("/comments")).length;
+    await statusOf(h, ids);
+    expect(lists()).toBe(2);
+    h.clock.advance(1000);
+    await statusOf(h, ids);
+    expect(lists()).toBe(4);
+    h.clock.advance(1000);
+    await statusOf(h, ids);
+    expect(lists()).toBe(5 + 1);
+  });
+
+  it("writes no statement for plain comments", async () => {
+    const h = bugHarness();
+    const report = await fileReport(h);
+    for (let n = 0; n < 150; n += 1) h.github.addComment(report.number, `Plain comment ${n}`, { type: "User", login: "someone" });
+    h.clock.advance(1000);
+    const before = h.d1.sqlLog.length;
+    await statusOf(h, [report.id]);
+    expect(h.d1.sqlLog.slice(before).filter((sql) => /DELETE FROM questions/.test(sql))).toHaveLength(0);
+    expect(h.d1.rows("SELECT * FROM questions")).toHaveLength(0);
+  });
+
+  it("deletes a stored question whose listed comment no longer qualifies", async () => {
+    const h = bugHarness();
+    const report = await fileReport(h);
+    const comment = h.github.addComment(report.number, ask("Drop me?"), RAI);
+    h.clock.advance(1000);
+    await statusOf(h, [report.id]);
+    h.github.fail.getComment = 500;
+    comment.body = "Edited, no question";
+    comment.updated_at = new Date(h.clock.ms).toISOString();
+    h.clock.advance(1000);
+    expect((await statusOf(h, [report.id]))[0]).not.toHaveProperty("questions");
+  });
+
   it("reads no comments in a dry run", async () => {
     const h = bugHarness({ DRY_RUN: "true" });
     const report = await fileReport(h, INSTALL, { diagnostics: DIAGNOSTICS });

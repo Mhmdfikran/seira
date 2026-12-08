@@ -65,6 +65,11 @@ export async function readQuestions(
   cache: TrustCache,
 ) {
   const comments = await listIssueComments(env, deps, number, readAt === null ? null : readAt - OVERLAP_SECONDS);
+  const stored = new Set(
+    (await env.DB.prepare("SELECT comment_id FROM questions WHERE issue_number = ?").bind(number).all<{ comment_id: number }>()).results.map(
+      (row) => row.comment_id,
+    ),
+  );
   const writes: D1PreparedStatement[] = [];
   for (const comment of comments) {
     const text = questionOf(comment.body);
@@ -75,7 +80,7 @@ export async function readQuestions(
           "INSERT INTO questions (comment_id, issue_number, text, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (comment_id) DO UPDATE SET text = excluded.text",
         ).bind(comment.id, number, text, Math.floor(created / 1000)),
       );
-    } else {
+    } else if (stored.has(comment.id)) {
       writes.push(env.DB.prepare("DELETE FROM questions WHERE comment_id = ?").bind(comment.id));
     }
   }

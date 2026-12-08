@@ -9,6 +9,8 @@ import { STATUS_BODY_LIMIT, statusSchema } from "./schema";
 export const STATUS_TTL_SECONDS = 900;
 export const REFRESH_BUDGET = 10;
 const MAX_QUESTIONS = 3;
+/** Comment reads per status request. Each read costs GitHub calls and D1 statements, and a Worker has a fixed cap of both. */
+export const COMMENT_BUDGET = 2;
 
 interface Question {
   id: string;
@@ -64,7 +66,7 @@ async function refresh(env: AppEnv, deps: Deps, numbers: number[], nowSeconds: n
     .sort((a, b) => (known.get(a)?.checked_at ?? -1) - (known.get(b)?.checked_at ?? -1))
     .slice(0, REFRESH_BUDGET);
 
-  const trust: TrustCache = new Map();
+  const refreshed: CachedIssue[] = [];
   await Promise.all(
     stale.map(async (number) => {
       const issue = await getIssue(env, deps, number).catch(() => null);
@@ -77,14 +79,22 @@ async function refresh(env: AppEnv, deps: Deps, numbers: number[], nowSeconds: n
       )
         .bind(number, row.status, row.fixed_in, row.checked_at)
         .run();
-      if (row.status !== "open") return;
-      const readAt = row.comments_read_at;
-      await readQuestions(env, deps, number, readAt, nowSeconds, trust)
+      if (row.status === "open") refreshed.push(row);
+    }),
+  );
+
+  const trust: TrustCache = new Map();
+  const due = refreshed
+    .sort((a, b) => (a.comments_read_at ?? -1) - (b.comments_read_at ?? -1) || a.number - b.number)
+    .slice(0, COMMENT_BUDGET);
+  await Promise.all(
+    due.map(async (row) => {
+      await readQuestions(env, deps, row.number, row.comments_read_at, nowSeconds, trust)
         .then(() => {
           row.comments_read_at = nowSeconds;
         })
         .catch(() => {});
-      await recheckQuestions(env, deps, number, trust).catch(() => {});
+      await recheckQuestions(env, deps, row.number, trust).catch(() => {});
     }),
   );
 }

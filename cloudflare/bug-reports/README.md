@@ -216,6 +216,7 @@ Set `CLOUDFLARE_ACCOUNT_ID` in the environment for each command.
 Apply migration `0003_questions.sql` before you deploy this version. Use the command in step 3.
 The `ip_hash` column of migration `0002` holds the `/64` HMAC too.
 After a deploy, the IPv6 limit starts from zero for one hour, because the new hashes differ from the old ones.
+The status route reads the comments of at most 2 open issues per request. The other issues wait for a later request.
 
 The private key can be a PKCS#1 key (`BEGIN RSA PRIVATE KEY`) or a PKCS#8 key (`BEGIN PRIVATE KEY`).
 
