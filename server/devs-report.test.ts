@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { publicDevsReport } from "./bug-offer-report.ts";
-import { buildDevsReport, cleanTitle, contactAddress, DEVS_REPORT_LIMITS, environmentSecrets, GENERIC_REPORT_TITLE, ownHostNames, redactReportText, withoutContact, type DevsReportInput } from "./devs-report.ts";
+import { buildDevsReport, cleanTitle, contactAddress, personNameParts, DEVS_REPORT_LIMITS, environmentSecrets, GENERIC_REPORT_TITLE, ownHostNames, redactReportText, withoutContact, type DevsReportInput } from "./devs-report.ts";
 
 const ANTHROPIC = `sk-ant-${"a".repeat(40)}`;
 const GITHUB = `ghp_${"b".repeat(36)}`;
@@ -214,5 +214,49 @@ describe("a @devs report's title", () => {
     expect(JSON.stringify(payload)).not.toMatch(/Zq9|rTzwab|wab9/);
     const withKey = buildDevsReport(input({ words: "", summary: wentWrong(`Auth failed with ${ANTHROPIC} again`) }), []);
     expect(withKey.title).toBe("Auth failed with again");
+  });
+});
+
+describe("a name made into parts", () => {
+  it("keeps the whole name and each word of 3 or more letters", () => {
+    expect(personNameParts(["Ahmed Fauzi", "Al-Rashid, Dr. Li", " "])).toEqual(["Ahmed Fauzi", "Ahmed", "Fauzi", "Al-Rashid, Dr. Li", "Rashid", "Dr. Li"].filter((part) => part !== "Dr. Li"));
+  });
+});
+
+describe("a @devs feature request", () => {
+  const richer = (extra: Partial<DevsReportInput> = {}) => input({
+    problems: ["2026-10-27T09:00:00.000Z tool app_settings failed: locked"], log: ["warn slow"], cloudComputers: ["computer c1: 3 runs"], performance: ["## Performance", "turns: 3"],
+    summary: { by: "Scout", text: { wentWrong: "Add a group call" } }, ...extra,
+  });
+
+  it("keeps the header, the conversation and the bot lines, and leaves out the rest", () => {
+    const bug = buildDevsReport(richer(), []).diagnostics;
+    expect(bug).toContain("## Recent problems");
+    const feature = buildDevsReport(richer({ kind: "feature" }), []);
+    expect(feature.kind).toBe("feature");
+    expect(feature.diagnostics).toContain("Seira @devs report");
+    expect(feature.diagnostics).toContain("## Conversation");
+    expect(feature.diagnostics).toContain("Bot: Scout (bot-1)");
+    for (const gone of ["## Recent problems", "## Cloud computers", "## Performance", "## Server warnings", "tool app_settings failed", "warn slow"]) expect(feature.diagnostics).not.toContain(gone);
+  });
+
+  it("is a bug when no kind is given", () => {
+    expect(buildDevsReport(richer(), []).kind).toBe("bug");
+  });
+
+  it("drops a leading Feature request label from the title and starts it with a capital", () => {
+    const titleOf = (text: string, kind: "bug" | "feature" = "feature") => buildDevsReport(richer({ kind, summary: { by: "Scout", text: { wentWrong: text } } }), []).title;
+    expect(titleOf("Feature request, not a bug: add a group call")).toBe("Add a group call");
+    expect(titleOf("Feature request: add a group call")).toBe("Add a group call");
+    expect(titleOf("Permintaan fitur: tambah panggilan grup")).toBe("Tambah panggilan grup");
+    expect(titleOf("FEATURE REQUEST - not a bug: dark mode please")).toBe("Dark mode please");
+    expect(titleOf("Add a group call: it is missing")).toBe("Add a group call: it is missing");
+    expect(titleOf("Feature request: add a group call", "bug")).toBe("Feature request: add a group call");
+  });
+
+  it("names the bots with their folder access, approval mode and box", () => {
+    const report = buildDevsReport(input({ bots: [{ ...input().bots[0]!, access: "only chosen folders: 1, can change: 1", approval: "ask", boxed: "yes" }], notFound: 2 }), []);
+    expect(report.diagnostics).toContain("  Access: only chosen folders: 1, can change: 1; approval: ask; boxed: yes");
+    expect(report.diagnostics).toContain("Named bots not found: 2");
   });
 });

@@ -70,6 +70,31 @@ describe("cleaning a line of a report", () => {
   });
 });
 
+describe("cleaning bot names and other names", () => {
+  it("shows a bot as <bot> and a person as <name>, longest name first, and leaves Seira alone", () => {
+    const text = "Paladin Prime told Rina Hartono and Paladin about Seira and ACME Leadership";
+    expect(cleanReportText(text, { names: ["Rina Hartono", "ACME Leadership"], bots: ["Paladin", "Paladin Prime", "Seira", "x"] }))
+      .toBe("<bot> told <name> and <bot> about Seira and <name>");
+  });
+});
+
+describe("a @devs report as a public issue (AC-01 to AC-05)", () => {
+  const base = { installId: "abc", source: "bot" as const, appVersion: "0.1.178", platform: "linux", diagnostics: "Bot: Paladin (p1)\nGroup chat: g1" };
+
+  it("cleans the description: each word of a person name, bots, groups, paths, mail and links", () => {
+    const description = "Ahmed Fauzi said Paladin failed in the Strategy Room: /srv/acme/workspace, /srv/acme/a.xlsx, ahmed@acme.test, https://acme.test/x?token=1 and Fauzi again";
+    const report = publicDevsReport({ ...base, description, title: "Ahmed cannot open the file" }, [], { names: ["Ahmed Fauzi"], bots: ["Paladin"], others: ["Strategy Room"] });
+    expect(report.description).toBe("<name> said <bot> failed in the <name>: <path>, <file>.xlsx, <email>, https://acme.test/… and <name> again");
+    expect(report.title).not.toMatch(/Ahmed/);
+    expect(report.diagnostics).toBe("Bot: <bot> (p1)\nGroup chat: g1");
+  });
+
+  it("does not remove the person's own words, only what names someone", () => {
+    const report = publicDevsReport({ ...base, description: "What they wrote: the send button froze" }, [], { names: ["Ahmed Fauzi"], bots: ["Paladin"] });
+    expect(report.description).toBe("What they wrote: the send button froze");
+  });
+});
+
 describe("a @devs report as a public issue (AC-09)", () => {
   it("drops the address and the install line, and cleans paths out of the diagnostics", () => {
     const report = publicDevsReport({ installId: "abc", source: "bot", description: "Pictures never load", appVersion: "0.1.178", platform: "linux",

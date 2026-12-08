@@ -17,6 +17,7 @@ const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 const SCOUT = { id: "scout", name: "Scout", threadId: "scout-main", modelSelection: { instanceId: "claude", model: "claude-opus-5-5" }, composio: true };
+const PALADIN = { id: "paladin", name: "Paladin", threadId: "paladin-main", modelSelection: { instanceId: "codex", model: "gpt-5.5" } };
 const ROVER = { id: "rover", name: "Rover", threadId: "rover-main", modelSelection: { instanceId: "codex", model: "gpt-5.5", effort: "high" } };
 /** The English line a bot tells the person after report_bug. */
 const READY = "Your bug report is ready. Review it under your message and select Send report. Nothing is sent before that.";
@@ -31,14 +32,15 @@ function fixture(options: { dataDir?: string; sections?: string[]; outcomes?: Se
   /** The Seira team's answer to each question about this app's reports; none: no answer (offline). */
   answer?: (question: ReportStatusQuestion) => ReportStatusAnswer | null;
   /** Replaces the sender that answers from `outcomes`. */
-  send?: DevsReportsDeps["send"] } = {}) {
+  send?: DevsReportsDeps["send"]; performance?: DevsReportsDeps["performance"]; folderAccess?: DevsReportsDeps["folderAccess"]; boxed?: DevsReportsDeps["boxed"];
+  personNames?: string[]; hidesFrom?: DevsReportsDeps["hidesFrom"]; seenBy?: DevsReportsDeps["seenBy"] } = {}) {
   const dataDir = options.dataDir ?? mkdtempSync(join(tmpdir(), "seira-devs-reports-"));
   if (!options.dataDir) dirs.push(dataDir);
   const listeners = new Set<(change: StoreChange) => void>();
   const threads = options.threads ?? new Map<string, Message[]>();
   let ids = [...threads.values()].reduce((sum, lines) => sum + lines.length, 0), clock = options.clock ?? Date.UTC(2026, 9, 27, 9, 0);
   const busy = new Set<string>();
-  const bots = [SCOUT, ROVER];
+  const bots = [SCOUT, ROVER, PALADIN];
   const groups = [{ id: "launch", name: "Launch", threadId: "room", memberIds: ["scout", "rover"] }];
   const store = {
     bots,
@@ -74,6 +76,8 @@ function fixture(options: { dataDir?: string; sections?: string[]; outcomes?: Se
     engine: (instanceId) => ({ name: instanceId === "claude" ? "Claude Code" : "Codex", snapshot: { state: "available", authenticated: true } }),
     appsReady: () => false, language: () => "en", ...(options.lineLanguage ? { lineLanguage: options.lineLanguage } : {}),
     ...(options.reactorOf ? { reactorOf: options.reactorOf } : {}), ...(options.direct === undefined ? {} : { direct: options.direct }),
+    ...(options.performance ? { performance: options.performance } : {}), ...(options.folderAccess ? { folderAccess: options.folderAccess } : {}),
+    ...(options.boxed ? { boxed: options.boxed } : {}), ...(options.hidesFrom ? { hidesFrom: options.hidesFrom } : {}), ...(options.seenBy ? { seenBy: options.seenBy } : {}), ...(options.personNames ? { personNames: () => options.personNames! } : {}),
     recentLog: () => options.recentLog ?? ["2026-10-27T08:59:00.000Z warn engine probe slow"],
     send: options.send ?? (async (payload) => { sent.push(payload); return outcomes.shift() ?? { ok: true, id: `report-${sent.length}` }; }),
     askStatus: async (question) => { asked.push(question); return options.answer?.(question) ?? null; },
@@ -1052,6 +1056,247 @@ describe("a @devs report prepared as a prefilled issue form", () => {
     expect(await fx.press("scout-main", message.id)).toMatchObject({ state: "opened" });
     expect(calls).toEqual([]);
     expect(fx.notices("scout-main")).toEqual([]);
+    fx.stop();
+  });
+});
+
+describe("the public text of a report", () => {
+  const SERVER_PATH = "/srv/acme/workspace";
+
+  it("holds no person name, bot name, group name or path, and names the place without a name", async () => {
+    const fx = fixture({ personNames: ["Rina Hartono"] });
+    const message = fx.person("scout-main", `@devs Rina asked Paladin and Rover to open ${SERVER_PATH}/plan.xlsx in the Launch room`, { sender: { name: "Rina Hartono" } });
+    const answer = await fx.call("scout", "scout-main", { went_wrong: `Rina Hartono saw Paladin fail in ${SERVER_PATH} and in the Launch room, mail rina@acme.test`, you_saw: `Hartono, Rover and ${SERVER_PATH}/plan.xlsx` });
+    expect(answer.status).toBe(200);
+    const draft = fx.view("scout-main", message.id)!;
+    for (const text of [draft.description, draft.title, draft.diagnostics]) expect(text).not.toMatch(/Rina|Hartono|Paladin|Rover|Launch|\/srv|acme\.test/);
+    expect(draft.description).toContain("<name>");
+    expect(draft.description).toContain("<bot>");
+    expect(draft.description).toContain("<path>");
+    expect(draft.description).toContain("<file>.xlsx");
+    expect(draft.description).toContain("<email>");
+    expect(draft.description).toContain("Where: a direct chat with a bot");
+    expect(draft.description).toContain("<bot>'s summary");
+    fx.stop();
+  });
+
+  it("names a group chat only by its number of bots, and hides the conversation title", async () => {
+    const fx = fixture();
+    const message = fx.person("room", "@devs the room is stuck");
+    await fx.call("rover", "room", { went_wrong: "The Launch room is stuck" });
+    const draft = fx.view("room", message.id)!;
+    expect(draft.description).toContain("Where: a group chat with 2 bots");
+    expect(draft.description).not.toMatch(/Launch|Rover/);
+    expect(draft.description).toContain("<name>");
+    fx.stop();
+  });
+
+  it("keeps the person's words and Seira's own name", async () => {
+    const fx = fixture();
+    const message = fx.person("scout-main", "@devs Seira shows a blank page after login");
+    await fx.call("scout", "scout-main", { went_wrong: "Seira shows a blank page after login" });
+    const draft = fx.view("scout-main", message.id)!;
+    expect(draft.description).toContain("Seira shows a blank page after login");
+    expect(draft.title).toBe("Seira shows a blank page after login");
+    fx.stop();
+  });
+});
+
+describe("the fingerprint hint of a @devs report", () => {
+  const MINUTE = 60_000;
+  const failedTool = (fx: ReturnType<typeof fixture>) => fx.store.appendMessage("scout-main", { role: "bot", kind: "activity", tool: { name: "app_settings", ok: false, output: "settings are locked" } });
+  const sendOne = async (fx: ReturnType<typeof fixture>, messageId: string) => { await fx.press("scout-main", messageId); return fx.sent.at(-1)!; };
+
+  it("is the title for a feature request", async () => {
+    const fx = fixture();
+    const message = fx.person("scout-main", "@devs add a group call");
+    await fx.call("scout", "scout-main", { went_wrong: "Add a group call", kind: "feature" });
+    const payload = await sendOne(fx, message.id);
+    expect(payload.kind).toBe("feature");
+    expect(payload.fingerprint).toEqual({ kind: "feature request", step: "add a group call" });
+    fx.stop();
+  });
+
+  it("is the title for a bug with no problem since the person's previous message", async () => {
+    const fx = fixture();
+    failedTool(fx);
+    fx.advance(5 * MINUTE);
+    fx.person("scout-main", "hello");
+    fx.advance(MINUTE);
+    const message = fx.person("scout-main", "@devs the mic stays silent");
+    await fx.call("scout", "scout-main", { went_wrong: "The mic stays silent in the browser" });
+    const payload = await sendOne(fx, message.id);
+    expect(payload.kind).toBe("bug");
+    expect(payload.fingerprint).toEqual({ kind: "report", step: "the mic stays silent in the browser" });
+    fx.stop();
+  });
+
+  it("leaves the relay to its own choice for a bug with a problem since the previous message", async () => {
+    const fx = fixture();
+    fx.person("scout-main", "hello");
+    fx.advance(MINUTE);
+    failedTool(fx);
+    fx.advance(MINUTE);
+    const message = fx.person("scout-main", "@devs settings never save");
+    await fx.call("scout", "scout-main", { went_wrong: "Settings never save" });
+    const payload = await sendOne(fx, message.id);
+    expect(payload).not.toHaveProperty("fingerprint");
+    fx.stop();
+  });
+
+  it("does not count a problem older than 30 minutes before the message", async () => {
+    const fx = fixture();
+    fx.person("scout-main", "hello");
+    fx.advance(MINUTE);
+    failedTool(fx);
+    fx.advance(40 * MINUTE);
+    const message = fx.person("scout-main", "@devs settings never save");
+    await fx.call("scout", "scout-main", { went_wrong: "Settings never save" });
+    expect((await sendOne(fx, message.id)).fingerprint).toEqual({ kind: "report", step: "settings never save" });
+    fx.stop();
+  });
+
+  it("is the message id, as letters, when the title is the generic one", async () => {
+    const fx = fixture();
+    const first = fx.person("scout-main", "@devs");
+    await fx.call("scout", "scout-main", { went_wrong: "bad" });
+    const one = await sendOne(fx, first.id);
+    fx.advance(MINUTE);
+    const second = fx.person("scout-main", "@devs");
+    await fx.call("scout", "scout-main", { went_wrong: "bad" });
+    const two = await sendOne(fx, second.id);
+    expect(one.title).toBe("Bug report from Seira");
+    expect(one.fingerprint!.step).toMatch(/^message [g-z]{16}$/);
+    expect(two.fingerprint!.step).not.toBe(one.fingerprint!.step);
+    fx.stop();
+  });
+
+  it("gives two reports of one conversation different fingerprints when only an older problem is shared", async () => {
+    const fx = fixture();
+    failedTool(fx);
+    fx.advance(10 * MINUTE);
+    fx.person("scout-main", "chat");
+    fx.advance(MINUTE);
+    const first = fx.person("scout-main", "@devs use the mic in the browser");
+    await fx.call("scout", "scout-main", { went_wrong: "Let me use the mic in the browser", kind: "feature" });
+    fx.advance(MINUTE);
+    fx.person("scout-main", "more chat");
+    fx.advance(MINUTE);
+    const second = fx.person("scout-main", "@devs show the bot status");
+    await fx.call("scout", "scout-main", { went_wrong: "Show the bot status in the sidebar", kind: "feature" });
+    const one = await sendOne(fx, first.id);
+    const two = await sendOne(fx, second.id);
+    expect(one.fingerprint).toBeDefined();
+    expect(two.fingerprint).toBeDefined();
+    expect(one.fingerprint).not.toEqual(two.fingerprint);
+    fx.stop();
+  });
+
+  it("survives a restart of the server before the person sends the draft", async () => {
+    const fx = fixture();
+    const message = fx.person("scout-main", "@devs add a group call");
+    await fx.call("scout", "scout-main", { went_wrong: "Add a group call", kind: "feature" });
+    const again = fixture({ dataDir: fx.dataDir, threads: fx.threads });
+    const shown = again.offer("scout-main", message.id)!;
+    await again.reports.sendDraft(shown.id, "user");
+    expect(again.sent[0]).toMatchObject({ kind: "feature", fingerprint: { kind: "feature request", step: "add a group call" } });
+    fx.stop();
+    again.stop();
+  });
+});
+
+describe("the kind of a @devs report", () => {
+  it("is a bug when the tool names none, and a feature when it says so", async () => {
+    const fx = fixture();
+    const one = fx.person("scout-main", "@devs the send button froze");
+    await fx.call("scout", "scout-main", { went_wrong: "The send button froze" });
+    expect((await fx.press("scout-main", one.id))).toMatchObject({ state: "sent" });
+    expect(fx.sent[0]!.kind).toBe("bug");
+    fx.advance(60_000);
+    const two = fx.person("scout-main", "@devs a dark mode please");
+    const answer = await fx.call("scout", "scout-main", { went_wrong: "Feature request, not a bug: add a dark mode", kind: "feature" });
+    expect(answer.status).toBe(200);
+    await fx.press("scout-main", two.id);
+    expect(fx.sent[1]).toMatchObject({ kind: "feature", title: "Add a dark mode" });
+    expect(fx.sent[1]!.diagnostics).not.toContain("## Recent problems");
+    expect(fx.sent[1]!.diagnostics).not.toContain("## Server warnings");
+    expect(fx.sent[1]!.diagnostics).toContain("## Conversation");
+    fx.stop();
+  });
+
+  it("refuses a kind the tool does not know", async () => {
+    const fx = fixture();
+    fx.person("scout-main", "@devs it broke");
+    expect((await fx.call("scout", "scout-main", { went_wrong: "It broke", kind: "question" })).status).toBe(400);
+    fx.stop();
+  });
+});
+
+describe("the bots a @devs report is about", () => {
+  it("adds the named bots, counts the names that match none, and reads their timings", async () => {
+    const lookups: Array<{ threadIds: readonly string[]; botIds: readonly string[] }> = [];
+    const fx = fixture({
+      performance: (filter) => { lookups.push(filter); return ["## Performance", "turns: 3"]; },
+      folderAccess: (botId) => (botId === "paladin" ? { limited: true, folders: 2, writable: 1 } : { limited: false, folders: 0, writable: 0 }),
+      boxed: (botId) => botId === "paladin",
+    });
+    const message = fx.person("scout-main", "@devs Paladin and Rover never answer");
+    const answer = await fx.call("scout", "scout-main", { went_wrong: "Two bots never answer", about_bots: ["paladin", " rover ", "Nobody", "Ghost"] });
+    expect(answer.status).toBe(200);
+    const draft = fx.view("scout-main", message.id)!;
+    expect(draft.diagnostics).toContain("Bot: Scout (scout)");
+    expect(draft.diagnostics).toContain("Bot: Paladin (paladin)");
+    expect(draft.diagnostics).toContain("Bot: Rover (rover)");
+    expect(draft.diagnostics).toContain("Named bots not found: 2");
+    expect(draft.diagnostics).not.toMatch(/Nobody|Ghost/);
+    expect(draft.diagnostics).toContain("  Access: only chosen folders: 2, can change: 1; approval: ");
+    expect(draft.diagnostics).toContain("boxed: yes");
+    expect(draft.diagnostics).toContain("  Access: every folder; approval: ");
+    expect(draft.diagnostics).toContain("boxed: no");
+    expect(lookups.at(-1)!.botIds).toEqual(["scout", "paladin", "rover"]);
+    fx.stop();
+  });
+
+  it("counts a hidden bot, a bot the reporting bot cannot reach and a bot the person cannot see as not found, and never prints them", async () => {
+    const fx = fixture({ hidesFrom: (_from, target) => target.id === "walled", seenBy: (botId, person) => !(botId === "unseen" && person === "ben") });
+    fx.store.bots.push({ ...ROVER, id: "ghosty", name: "Ghosty", threadId: "ghosty-main", hidden: true } as never,
+      { ...ROVER, id: "walled", name: "Walled", threadId: "walled-main" }, { ...ROVER, id: "unseen", name: "Unseen", threadId: "unseen-main" });
+    const message = fx.person("scout-main", "@devs three bots never answer");
+    await fx.call("scout", "scout-main", { went_wrong: "Bots never answer", about_bots: ["Ghosty", "walled", "Rover"] });
+    const draft = fx.view("scout-main", message.id)!;
+    expect(draft.diagnostics).toContain("Named bots not found: 2");
+    expect(draft.diagnostics).toContain("Bot: Rover (rover)");
+    expect(draft.diagnostics).not.toMatch(/Ghosty|ghosty|Walled|walled/);
+    fx.stop();
+
+    const ben = fixture({ seenBy: (botId, person) => !(botId === "unseen" && person === "ben"), reactorOf: () => "ben" });
+    ben.store.bots.push({ ...ROVER, id: "unseen", name: "Unseen", threadId: "unseen-main" });
+    const asked = ben.person("scout-main", "@devs a bot never answers", { sender: { name: "Ben Q", id: "ben" } });
+    await ben.call("scout", "scout-main", { went_wrong: "A bot never answers", about_bots: ["Unseen"] });
+    const seen = ben.view("scout-main", asked.id, "ben")!;
+    expect(seen.diagnostics).toContain("Named bots not found: 1");
+    expect(seen.diagnostics).not.toMatch(/Unseen|unseen/);
+    ben.stop();
+  });
+
+  it("never prints a path of a folder, and still makes the draft when no name matches", async () => {
+    const fx = fixture();
+    const message = fx.person("scout-main", "@devs a bot never answers");
+    await fx.call("scout", "scout-main", { went_wrong: "A bot never answers", about_bots: ["Nobody"] });
+    const draft = fx.view("scout-main", message.id)!;
+    expect(draft.diagnostics).toContain("Named bots not found: 1");
+    expect(draft.diagnostics).toContain("boxed: unknown");
+    expect(draft.diagnostics).not.toMatch(/Nobody/);
+    fx.stop();
+  });
+
+  it("takes at most six bots in total", async () => {
+    const fx = fixture();
+    for (let index = 0; index < 5; index += 1) fx.store.bots.push({ ...ROVER, id: `extra-${index}`, name: `Extra${index}`, threadId: `extra-${index}-main` });
+    const message = fx.person("scout-main", "@devs many bots never answer");
+    await fx.call("scout", "scout-main", { went_wrong: "Many bots never answer", about_bots: ["Extra0", "Extra1", "Extra2", "Extra3"] });
+    const draft = fx.view("scout-main", message.id)!;
+    expect(draft.diagnostics.split("\n").filter((line) => line.startsWith("Bot: "))).toHaveLength(5);
     fx.stop();
   });
 });

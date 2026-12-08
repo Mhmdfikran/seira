@@ -34,6 +34,7 @@ import { splitTranscriptCitations } from "../../src/lib/citations.ts";
 import { PASTED_TEXT_CLOSE, PASTED_TEXT_OPEN } from "../../src/lib/composer-attachments.ts";
 import { writeFileAtomic } from "../atomic.ts";
 import { buildOfferReport, publicDevsReport, type OfferReportInput } from "../bug-offer-report.ts";
+import { canReach } from "../peer-roster.ts";
 import { startDueTimer } from "../due-timer.ts";
 import type { ProviderSnapshot } from "../contracts.ts";
 import { buildDevsReport, environmentSecrets, GENERIC_REPORT_TITLE, redactReportText, type BotSummary, type DevsReportPayload, type ReportedBot } from "../devs-report.ts";
@@ -159,6 +160,10 @@ export interface DevsReportsDeps {
   personNames?(): string[];
   /** A bot's folder access as counts, never paths; null: the bot has no folder setting. */
   folderAccess?(botId: string): { limited: boolean; folders: number; writable: number } | null;
+  /** A Team Cloud person's own Seira never names these bots: personal-reach.ts `hides`. */
+  hidesFrom?(from: BotRecord, target: BotRecord): boolean;
+  /** Whether the person a draft is for may see this bot; absent: every bot. */
+  seenBy?(botId: string, person: string): boolean;
   /** Whether a bot's runs are boxed now; absent: unknown. */
   boxed?(botId: string): boolean;
   /** The relay takes a report in one click; false: the person opens a prefilled issue form and submits it there. */
@@ -391,12 +396,14 @@ export function createDevsReports(deps: DevsReportsDeps) {
   }
 
   /** The bots a report names in `about_bots`, by id or by exact name of this install's bots; `missing` counts the names that match none. */
-  function namedBots(names: readonly string[]): { found: BotRecord[]; missing: number } {
+  function namedBots(names: readonly string[], from: BotRecord | undefined, person: string): { found: BotRecord[]; missing: number } {
     const found: BotRecord[] = [];
     let missing = 0;
+    const seen = (bot: BotRecord) => !bot.hidden && from !== undefined && canReach(from, bot) && !deps.hidesFrom?.(from, bot) && (person === OWNER || deps.seenBy?.(bot.id, person) !== false);
+    const visible = store.bots.filter(seen);
     for (const raw of names) {
       const name = raw.trim().toLowerCase();
-      const match = name ? store.bots.find((bot) => bot.id === raw.trim()) ?? store.bots.find((bot) => bot.name.trim().toLowerCase() === name) : undefined;
+      const match = name ? visible.find((bot) => bot.id === raw.trim()) ?? visible.find((bot) => bot.name.trim().toLowerCase() === name) : undefined;
       if (match) found.push(match); else missing += 1;
     }
     return { found, missing };
@@ -426,7 +433,7 @@ export function createDevsReports(deps: DevsReportsDeps) {
 
   function build(entry: Waiting, author: Author): { payload: DevsReportPayload; bots: ReportedBot[]; problems: number; log: number } {
     const { bots: chat, where, groupId } = botsFor(entry, author);
-    const named = namedBots("bot" in author ? author.summary.aboutBots ?? [] : []);
+    const named = "bot" in author ? namedBots(author.summary.aboutBots ?? [], author.bot, reactorOf(entry.sender?.id) ?? "") : { found: [], missing: 0 };
     const bots = [...new Map([...chat, ...named.found].map((bot) => [bot.id, bot])).values()].slice(0, 6);
     const hidden = hiddenNames(entry.threadId);
     const runsOn = deps.runsOn;
