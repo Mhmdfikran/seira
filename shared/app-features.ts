@@ -100,6 +100,7 @@ export const APP_FEATURES: readonly AppFeature[] = [
     place: "The + button of the message box, then Whiteboard (Advanced mode: the board button next to the + button); a Whiteboard card in the chat; the Library tab of a bot's panel; Open whiteboard in the search box (Ctrl or Cmd + K)",
     does: "A shared drawing board of one chat: stickies, shapes, arrows, text, pen lines, frames, images and tables. The person and the bot draw on it together. Each bot change shows as a card in the chat with Undo.",
     tools: ["whiteboard"],
+    releaseNotes: ["nativeWhiteboard"],
   },
   {
     id: "waits",
@@ -198,7 +199,7 @@ export const APP_FEATURES: readonly AppFeature[] = [
     name: "Chats",
     place: "a conversation with a bot",
     does: "Replies show code with a copy control, and an activity card with the tools the bot used. Long chats open at the newest messages and load older ones when the person scrolls up. Ctrl or Cmd with K finds threads by title.",
-    releaseNotes: ["copyCode", "longChats", "turnActivity", "fullChat", "taskSuggestions", "formatShortcuts", "paletteThreads", "emojiShortcodes"],
+    releaseNotes: ["copyCode", "longChats", "turnActivity", "fullChat", "taskSuggestions", "formatShortcuts", "paletteThreads", "emojiShortcodes", "paletteNavigation", "paletteActions", "physicalShortcuts"],
   },
   {
     id: "skills",
@@ -206,6 +207,7 @@ export const APP_FEATURES: readonly AppFeature[] = [
     place: "Settings → You and your bots → Skills",
     does: "A skill is a SKILL.md that tells a bot how to do one kind of work. A bot can write its own, or import one from GitHub. Built-in skills load by keyword; a skill the person adds belongs to one bot.",
     tools: ["skills_list", "skill_manage"],
+    releaseNotes: ["creativeSkills"],
   },
   {
     id: "mcp-servers",

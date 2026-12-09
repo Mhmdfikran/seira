@@ -19,9 +19,13 @@ const NOTES: ReleaseNote[] = [
 ];
 
 describe("release notes data", () => {
-  it("starts with 0.1.206 and its three items in order", () => {
-    expect(RELEASE_NOTES[0]!.version).toBe("0.1.206");
-    expect(RELEASE_NOTES[0]!.items.map(entry => entry.id)).toEqual(["gmailAttachment", "inboxKeepsThreads", "securityFixes206"]);
+  it("starts with 0.1.207 and its five items in order", () => {
+    expect(RELEASE_NOTES[0]!.version).toBe("0.1.207");
+    expect(RELEASE_NOTES[0]!.items.map(entry => entry.id)).toEqual(["nativeWhiteboard", "paletteNavigation", "paletteActions", "physicalShortcuts", "creativeSkills"]);
+  });
+  it("keeps 0.1.206 and its three items in order", () => {
+    expect(RELEASE_NOTES.find(note => note.version === "0.1.206")!.version).toBe("0.1.206");
+    expect(RELEASE_NOTES.find(note => note.version === "0.1.206")!.items.map(entry => entry.id)).toEqual(["gmailAttachment", "inboxKeepsThreads", "securityFixes206"]);
   });
   it("keeps 0.1.205 with its four items in order", () => {
     const entry = RELEASE_NOTES.find(note => note.version === "0.1.205")!;
