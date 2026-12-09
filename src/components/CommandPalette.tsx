@@ -1,6 +1,6 @@
 import { activeLocale, t } from "@/lib/i18n";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { MapPin, MessageSquare, MessagesSquare, Search, Settings, Users } from "lucide-react";
+import { MapPin, MessageSquare, MessagesSquare, Presentation, Search, Settings, Users } from "lucide-react";
 import { BotAvatar } from "./Avatar";
 import { api, openBot, openBotThread, openRoomThread, useStore, visibleNotificationThread } from "@/state/store";
 import { useShowThreads } from "@/lib/thread-preferences";
@@ -19,6 +19,8 @@ import { readRecentPicks, recordPalettePick } from "@/lib/palette-recent";
 import { formatUpdatedAt, threadUpdatedLabel } from "./SidebarThreadRow";
 import { sharedTitles } from "./palette-threads";
 import { shortcutLetter } from "@/lib/keyboard-shortcuts";
+import { openWhiteboard } from "@/lib/whiteboard-open";
+import { useThreadWhiteboards } from "@/state/whiteboard-boards";
 
 const OPEN_EVENT = "seira:open-command-palette";
 
@@ -130,6 +132,10 @@ function PaletteDialog({ close }: { close: () => void }) {
     return { current, items: paletteActionItems(current) };
   }, [facts, advanced, state.activeView, chatBot, chatGroup, state.config?.team, policy, locale, sidebarToggles]);
 
+  const onScreen = visibleNotificationThread(state);
+  const boards = useThreadWhiteboards(onScreen ?? undefined, true);
+  const boardWords = useMemo(() => t("palette.openWhiteboard").toLowerCase().split(/\s+/).filter(Boolean), [locale]);
+
   const sections = buildPaletteSections({
     query: q,
     bots: state.bots.filter((b) => !b.hidden),
@@ -137,8 +143,10 @@ function PaletteDialog({ close }: { close: () => void }) {
     actions: actions.items,
     goTo,
     messageHits: q ? messageHits : [],
+    boards,
+    boardWords,
     recent,
-    onScreenThread: visibleNotificationThread(state),
+    onScreenThread: onScreen,
   });
   const rows = sections.flatMap((section) => section.rows);
   const selected = rows.length ? Math.min(cursor, rows.length - 1) : 0;
@@ -162,6 +170,8 @@ function PaletteDialog({ close }: { close: () => void }) {
       } catch (error) {
         dispatch({ type: "error", message: error instanceof Error ? error.message : String(error) });
       }
+    } else if (entry.kind === "board") {
+      if (onScreen) openWhiteboard(onScreen, { boardId: entry.board.id });
     } else if (entry.kind === "bot") {
       openBot(dispatch, entry.bot, showThreads);
     } else if (entry.kind === "thread") {
@@ -247,6 +257,15 @@ function PaletteDialog({ close }: { close: () => void }) {
           {item.target.type === "setting" && item.target.advanced && !advanced && (
             <span className="ms-auto shrink-0 text-[12px] text-ink-tertiary">{t("settings.simple.advanced")}</span>
           )}
+        </>
+      );
+    }
+    if (entry.kind === "board") {
+      return (
+        <>
+          <Presentation size={16} strokeWidth={1.75} className="mx-1 shrink-0 text-ink-secondary" />
+          <span className="shrink-0 text-[14px] text-ink">{t("palette.openWhiteboard")}</span>
+          <span dir="auto" className="min-w-0 truncate text-[13px] text-ink-secondary">{entry.board.title}</span>
         </>
       );
     }
