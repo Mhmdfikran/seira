@@ -1,4 +1,4 @@
-import { Archive, Check, ChevronRight, Plus, Star, Trash2 } from "lucide-react";
+import { Archive, Check, ChevronLeft, ChevronRight, MoreHorizontal, Plus, Star, Trash2 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
@@ -7,11 +7,11 @@ import { isTypeaheadKey, typeaheadMatch, typeaheadText, type Typeahead } from "@
 import { localizedTaskTitle } from "@/lib/task-title";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import type { Action, Bot, Task } from "@/state/store";
-import { botOpensTo } from "@/state/thread-navigation";
+import { botOpensTo, isListedThread } from "@/state/thread-navigation";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { MENU_GUTTER, MENU_ICON, MENU_META, MENU_ROW, MENU_SEPARATOR, MENU_SHEET } from "./menu-recipe";
 import { useHeldMenuMotion } from "./MenuMotion";
-import { isArchived, isSnoozed, isWorking, nextSnoozeExpiry, threadRecency, threadRowActions, threadUpdatedLabel, useSnoozeExpiry } from "./SidebarThreadRow";
+import { isSnoozed, isWorking, nextSnoozeExpiry, threadRecency, threadRowActions, threadUpdatedLabel, useSnoozeExpiry } from "./SidebarThreadRow";
 
 export const PEEK_LIMIT = 3;
 const SHEET_WIDTH = 240;
@@ -22,12 +22,23 @@ type PeekBot = Pick<Bot, "id" | "name" | "threadId" | "switchingTo" | "mainThrea
 export function peekThreads(bot: Pick<PeekBot, "threadId" | "mainThreadId" | "tasks">, current?: string): Task[] {
   const main = botOpensTo(bot, false);
   const others = (bot.tasks ?? [])
-    .filter((task) => task.threadId !== main && !task.routineRunId && !task.openedBy?.burstId && !task.closedBy && !isArchived(task) && !isSnoozed(task))
+    .filter((task) => task.threadId !== main && isListedThread(task) && !isSnoozed(task))
     .sort((a, b) => threadRecency(b) - threadRecency(a));
   return [
     ...(bot.tasks ?? []).filter((task) => task.threadId === main),
     ...others.filter((task, index) => index < PEEK_LIMIT || task.threadId === current),
   ];
+}
+
+/** Every thread of a bot the person can open, newest first: no routine runs, burst threads or archived threads. */
+export function allBotThreads(bot: Pick<PeekBot, "tasks">): Task[] {
+  return (bot.tasks ?? []).filter(isListedThread).sort((a, b) => threadRecency(b) - threadRecency(a));
+}
+
+/** What turns the chevron into the thread menu of a tile: a counter that opens it from outside, and the bot's own actions. */
+export interface TileMenu {
+  openSignal: { count: number; focus: boolean };
+  onBotMenu: (point: { x: number; y: number }) => void;
 }
 
 type Place = { left: number; top: number };
@@ -43,12 +54,15 @@ export function peekPlace(row: Pick<DOMRect, "left" | "right" | "top">, rows: nu
 
 const SLOT = "pointer-events-none absolute end-[30px] top-1.5 flex size-6 items-center justify-center rounded-lg text-ink-secondary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 max-md:hidden touch:pointer-events-auto touch:opacity-70 motion-reduce:transition-none";
 
+const TILE_SLOT = "pointer-events-none absolute end-0.5 top-0.5 z-10 flex size-5 items-center justify-center rounded-md text-ink-secondary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover/tile:pointer-events-auto group-hover/tile:opacity-100 group-focus-within/tile:pointer-events-auto group-focus-within/tile:opacity-100 touch:pointer-events-auto touch:opacity-70 motion-reduce:transition-none";
+const LIST_SCROLL = "flex max-h-[min(60vh,420px)] flex-col overflow-y-auto";
+
 const ROW_ACTIONS = "pointer-events-none absolute end-2 top-1/2 flex -translate-y-1/2 items-center gap-1 opacity-0 transition-opacity group-hover/peek:pointer-events-auto group-hover/peek:opacity-100 group-focus-within/peek:pointer-events-auto group-focus-within/peek:opacity-100 touch:pointer-events-auto touch:opacity-100 motion-reduce:transition-none";
 const ROW_ACTION = "flex size-6 items-center justify-center rounded-md text-ink-secondary hover:bg-ink/[0.06] hover:text-ink focus-visible:bg-ink/[0.06] focus-visible:text-ink active:bg-ink/[0.08] disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-ink-secondary touch:size-10";
 const ROW_TIME = "min-w-13 text-end tabular-nums";
 const ROW_TIME_YIELDS = "transition-opacity group-hover/peek:opacity-0 group-focus-within/peek:opacity-0 touch:min-w-21 touch:opacity-0 motion-reduce:transition-none";
 
-export function SidebarBotThreadsPeek({ bot, onScreen = false, dispatch }: { bot: PeekBot; onScreen?: boolean; dispatch: Dispatch<Action> }) {
+export function SidebarBotThreadsPeek({ bot, onScreen = false, dispatch, tile }: { bot: PeekBot; onScreen?: boolean; dispatch: Dispatch<Action>; tile?: TileMenu }) {
   const main = botOpensTo(bot, false), current = onScreen ? bot.switchingTo ?? bot.threadId : undefined;
   const tasks = bot.tasks ?? [];
   useSnoozeExpiry(tasks);
@@ -62,21 +76,43 @@ export function SidebarBotThreadsPeek({ bot, onScreen = false, dispatch }: { bot
   const sheet = useRef<HTMLDivElement>(null);
   const focusSheet = useRef(false);
   const focusAnchor = useRef(false);
+  const returnTo = useRef<HTMLElement | null>(null);
+  const refocus = useRef(false);
   const typed = useRef<Typeahead | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const deleting = deletingId ? bot.tasks?.find((task) => task.threadId === deletingId) : undefined;
   const labels = useId();
-  const has = others > 0;
+  const has = others > 0 || tile !== undefined;
+  const [listAll, setListAll] = useState(false);
+  const all = useMemo(() => allBotThreads(bot), [bot.tasks, wake]);
   const open = place !== null;
 
   // Opened by a click on the chevron only: resting the pointer on a row opens nothing.
-  const close = () => setPlace(null);
+  const close = () => { setPlace(null); setListAll(false); };
+  const giveFocusBack = () => {
+    const target = returnTo.current?.isConnected ? returnTo.current : anchor.current;
+    returnTo.current = null;
+    target?.focus();
+  };
+  const rowOf = () => anchor.current?.parentElement;
   const show = () => {
-    const row = anchor.current?.parentElement;
+    const row = rowOf();
     if (!row) return;
     setPlace(peekPlace(row.getBoundingClientRect(), threads.length + 1, { width: window.innerWidth, height: window.innerHeight }, getComputedStyle(row).direction === "rtl"));
   };
 
+  useEffect(() => {
+    if (!tile?.openSignal.count) return;
+    returnTo.current = tile.openSignal.focus && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (tile.openSignal.focus) focusSheet.current = true;
+    show();
+    if (open && focusSheet.current) { focusSheet.current = false; sheet.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus(); }
+  }, [tile?.openSignal.count]);
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    sheet.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+  }, [listAll]);
   useEffect(() => {
     if (has) return;
     close();
@@ -97,7 +133,7 @@ export function SidebarBotThreadsPeek({ bot, onScreen = false, dispatch }: { bot
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
     observer?.observe(menu);
     return () => observer?.disconnect();
-  }, [place, threads.length]);
+  }, [place, threads.length, listAll]);
   useEffect(() => {
     if (!open) return;
     if (focusSheet.current) { focusSheet.current = false; sheet.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus(); }
@@ -108,19 +144,23 @@ export function SidebarBotThreadsPeek({ bot, onScreen = false, dispatch }: { bot
   }, [open]);
   const root = useRef({ contains: (target: unknown) => target instanceof Node && Boolean(sheet.current?.contains(target) || anchor.current?.contains(target)) });
   usePopoverDismiss(open, root, () => {
-    if (sheet.current?.contains(document.activeElement)) anchor.current?.focus();
+    if (sheet.current?.contains(document.activeElement)) giveFocusBack();
     close();
   });
 
   const actions = threadRowActions(bot.id, dispatch);
   const confirm = <ConfirmDialog open={deleting !== undefined} title={t("task.deleteConfirm")} body={t("task.deleteBody", { title: deleting?.title ?? "" })} confirmLabel={t("task.deleteAria")}
     onCancel={() => setDeletingId(null)} onConfirm={() => { if (deleting && !isWorking(deleting)) actions.onDelete(deleting); setDeletingId(null); }} returnFocusRef={anchor} />;
-  const slot = cn(SLOT, open && "pointer-events-auto opacity-100");
+  const slot = cn(tile ? TILE_SLOT : SLOT, open && "pointer-events-auto opacity-100");
   if (!has) {
     return <><button ref={anchor} type="button" data-bot-new-thread={bot.id} aria-label={t("task.newShort")} title={t("task.newShort")}
       onClick={() => dispatch({ type: "newTask", botId: bot.id })} className={slot}><Plus size={14} /></button>{confirm}</>;
   }
 
+  const switchList = (all: boolean, event: ReactMouseEvent) => {
+    refocus.current = event.detail === 0 || Boolean(sheet.current?.contains(document.activeElement));
+    setListAll(all);
+  };
   const pick = (action: Action) => { close(); dispatch(action); };
   const archive = (task: Task, event: ReactMouseEvent) => {
     if (event.detail === 0) {
@@ -159,49 +199,80 @@ export function SidebarBotThreadsPeek({ bot, onScreen = false, dispatch }: { bot
   };
   const now = Date.now();
   const shown = motion.value;
+  const renderRow = (task: Task) => {
+    const waiting = task.activity === "waiting-on-you";
+    const mark = waiting ? t("sidebar.preview.waiting") : task.unread ? t("task.unread") : undefined;
+    const isMain = task.threadId === main, isCurrent = task.threadId === current;
+    const working = isWorking(task);
+    const titleId = `${labels}${task.threadId}`;
+    return (
+      <div key={task.threadId} role="none" data-peek-row="" className="group/peek relative shrink-0 rounded-md hover:bg-ink/[0.06] focus-within:bg-ink/[0.06]">
+        <button type="button" role="menuitem" data-peek-thread={task.threadId} aria-current={isCurrent ? "page" : undefined}
+          className={cn(MENU_ROW, "hover:bg-transparent focus:bg-transparent")} onClick={() => pick({ type: "switchTask", botId: bot.id, threadId: task.threadId })}>
+          <span className={MENU_GUTTER}>
+            {isCurrent ? <Check size={14} className="text-accent" aria-hidden="true" />
+              : mark ? <span role="img" aria-label={mark} title={mark} className={cn("size-1.5 rounded-full", waiting ? "bg-warning" : "bg-accent")} />
+              : isMain && <span role="img" aria-label={t("sidebar.bot.simple.mainThread")} title={t("sidebar.bot.simple.mainThread")}><Star size={14} className={MENU_ICON} aria-hidden="true" /></span>}
+          </span>
+          <span id={titleId} className="min-w-0 flex-1 truncate">{localizedTaskTitle(task.title) || t("task.untitledConversation")}</span>
+          <span className={cn(MENU_META, ROW_TIME, !isMain && ROW_TIME_YIELDS)}>{threadUpdatedLabel(threadRecency(task), now)}</span>
+        </button>
+        {!isMain && <span className={ROW_ACTIONS}>
+          <button type="button" role="menuitem" data-peek-action="archive" id={`${titleId}a`} aria-label={t("task.archive")} aria-labelledby={`${titleId}a ${titleId}`} title={t("task.archive")}
+            disabled={working} className={ROW_ACTION} onClick={(event) => archive(task, event)}><Archive size={14} aria-hidden="true" /></button>
+          <button type="button" role="menuitem" data-peek-action="delete" id={`${titleId}d`} aria-label={t("task.deleteAria")} aria-labelledby={`${titleId}d ${titleId}`} title={t("task.deleteAria")}
+            disabled={working} className={cn(ROW_ACTION, "hover:text-danger focus-visible:text-danger")} onClick={() => { close(); setDeletingId(task.threadId); }}><Trash2 size={14} aria-hidden="true" /></button>
+        </span>}
+      </div>
+    );
+  };
   return (
     <>
       <button ref={anchor} type="button" data-bot-threads-peek={bot.id} aria-haspopup="menu" aria-expanded={open}
         aria-label={t("task.expandNamed", { name: bot.name })} title={open ? undefined : t("task.expandNamed", { name: bot.name })}
-        onClick={(event) => { if (open) { close(); return; } focusSheet.current = event.detail === 0; show(); }} className={slot}>
+        onClick={(event) => { if (open) { close(); return; } returnTo.current = null; focusSheet.current = event.detail === 0; show(); }} className={slot}>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
       </button>
       {motion.shown && shown && createPortal(
         <div ref={sheet} role="menu" aria-label={bot.name} data-bot-threads-sheet={bot.id} style={{ left: shown.left, top: shown.top, width: SHEET_WIDTH }}
           onKeyDown={onKeyDown}
           className={cn(MENU_SHEET, "fixed z-[60] gap-0", motion.className)} {...motion.exitProps}>
-          <button type="button" role="menuitem" className={MENU_ROW} onClick={() => pick({ type: "newTask", botId: bot.id })}>
-            <span className={MENU_GUTTER}><Plus size={14} className={MENU_ICON} /></span>
-            <span className="min-w-0 flex-1 truncate">{t("task.newShort")}</span>
-          </button>
-          <div role="separator" className={MENU_SEPARATOR} />
-          {threads.map((task) => {
-            const waiting = task.activity === "waiting-on-you";
-            const mark = waiting ? t("sidebar.preview.waiting") : task.unread ? t("task.unread") : undefined;
-            const isMain = task.threadId === main, isCurrent = task.threadId === current;
-            const working = isWorking(task);
-            const titleId = `${labels}${task.threadId}`;
-            return (
-              <div key={task.threadId} role="none" data-peek-row="" className="group/peek relative shrink-0 rounded-md hover:bg-ink/[0.06] focus-within:bg-ink/[0.06]">
-                <button type="button" role="menuitem" data-peek-thread={task.threadId} aria-current={isCurrent ? "page" : undefined}
-                  className={cn(MENU_ROW, "hover:bg-transparent focus:bg-transparent")} onClick={() => pick({ type: "switchTask", botId: bot.id, threadId: task.threadId })}>
-                  <span className={MENU_GUTTER}>
-                    {isCurrent ? <Check size={14} className="text-accent" aria-hidden="true" />
-                      : mark ? <span role="img" aria-label={mark} title={mark} className={cn("size-1.5 rounded-full", waiting ? "bg-warning" : "bg-accent")} />
-                      : isMain && <span role="img" aria-label={t("sidebar.bot.simple.mainThread")} title={t("sidebar.bot.simple.mainThread")}><Star size={14} className={MENU_ICON} aria-hidden="true" /></span>}
-                  </span>
-                  <span id={titleId} className="min-w-0 flex-1 truncate">{localizedTaskTitle(task.title) || t("task.untitledConversation")}</span>
-                  <span className={cn(MENU_META, ROW_TIME, !isMain && ROW_TIME_YIELDS)}>{threadUpdatedLabel(threadRecency(task), now)}</span>
-                </button>
-                {!isMain && <span className={ROW_ACTIONS}>
-                  <button type="button" role="menuitem" data-peek-action="archive" id={`${titleId}a`} aria-label={t("task.archive")} aria-labelledby={`${titleId}a ${titleId}`} title={t("task.archive")}
-                    disabled={working} className={ROW_ACTION} onClick={(event) => archive(task, event)}><Archive size={14} aria-hidden="true" /></button>
-                  <button type="button" role="menuitem" data-peek-action="delete" id={`${titleId}d`} aria-label={t("task.deleteAria")} aria-labelledby={`${titleId}d ${titleId}`} title={t("task.deleteAria")}
-                    disabled={working} className={cn(ROW_ACTION, "hover:text-danger focus-visible:text-danger")} onClick={() => { close(); setDeletingId(task.threadId); }}><Trash2 size={14} aria-hidden="true" /></button>
-                </span>}
-              </div>
-            );
-          })}
+          {listAll ? (
+            <>
+              <button type="button" role="menuitem" className={MENU_ROW} onClick={(event) => switchList(false, event)}>
+                <span className={MENU_GUTTER}><ChevronLeft size={14} className={cn(MENU_ICON, "rtl:-scale-x-100")} /></span>
+                <span className="min-w-0 flex-1 truncate">{t("sidebar.bot.allThreadsBack")}</span>
+              </button>
+              <div role="separator" className={MENU_SEPARATOR} />
+              <div role="none" data-peek-all="" className={LIST_SCROLL}>{all.map(renderRow)}</div>
+            </>
+          ) : (
+            <>
+              <button type="button" role="menuitem" className={MENU_ROW} onClick={() => pick({ type: "newTask", botId: bot.id })}>
+                <span className={MENU_GUTTER}><Plus size={14} className={MENU_ICON} /></span>
+                <span className="min-w-0 flex-1 truncate">{t("task.newShort")}</span>
+              </button>
+              <div role="separator" className={MENU_SEPARATOR} />
+              {threads.map(renderRow)}
+              {tile && (
+                <>
+                  <div role="separator" className={MENU_SEPARATOR} />
+                  <button type="button" role="menuitem" data-peek-all-threads="" className={MENU_ROW} onClick={(event) => switchList(true, event)}>
+                    <span className={MENU_GUTTER}><ChevronRight size={14} className={cn(MENU_ICON, "rtl:-scale-x-100")} /></span>
+                    <span className="min-w-0 flex-1 truncate">{t("sidebar.bot.allThreads")}</span>
+                  </button>
+                  <button type="button" role="menuitem" data-peek-bot-actions="" className={MENU_ROW} onClick={() => {
+                    const rect = rowOf()?.getBoundingClientRect();
+                    close();
+                    if (rect) tile.onBotMenu({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+                  }}>
+                    <span className={MENU_GUTTER}><MoreHorizontal size={14} className={MENU_ICON} /></span>
+                    <span className="min-w-0 flex-1 truncate">{t("sidebar.bot.actions", { name: bot.name })}</span>
+                  </button>
+                </>
+              )}
+            </>
+          )}
         </div>,
         document.body,
       )}

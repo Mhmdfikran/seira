@@ -95,7 +95,9 @@ import { attentionHasRunningWork, attentionJumpActions, attentionUnpinAction, cr
 import { SidebarNoBots, SidebarSectionTiles, SidebarTileGrid } from "./SidebarTiles";
 import { BotContextMenu } from "./SidebarBotMenu";
 export { BotContextMenu };
-import { AvatarActivityDot, AvatarCornerDot, RowDot, RowStatusText, rowSelectedSurface, rowSurface } from "./SidebarRowMarkers";
+import { rowMark } from "./SidebarBotMarkBadge";
+import { NewThreadWithItem } from "./SidebarNewThreadWith";
+import { AvatarActivityDot, AvatarCornerDot, RowStatusText, rowSelectedSurface, rowSurface } from "./SidebarRowMarkers";
 
 
 import { SidebarAttentionPanel } from "./SidebarAttentionPanel";
@@ -746,6 +748,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
   const { waiting, working, failed, teammateWait, queued } = sidebarBotStatus(bot, pendingQueued, visible);
   const { unread, noticing } = useBotUnread(bot);
   const onLiveCall = liveBadgeFor(bot.id, liveMedia, liveCall);
+  const mark = rowMark({ bot, onScreen: selected, showThreads, dispatch, dot: simpleRow && (unread || waiting), waiting, enabled: !iconOnly });
   const body = (
     <>
       <span className={cn("relative flex shrink-0", simpleRow && "-m-[3px]")} title={iconOnly || quiet ? undefined : [bot.name, ...details].join(" · ")}>
@@ -831,7 +834,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
             </span>
           )}
           {expanded && unread && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-label={t("task.unreadMany")} />}
-          {simpleRow && (unread || waiting) && <RowDot waiting={waiting} />}
+          {mark.slot}
         </div>
         {(!expanded || deleting) && <BotRowPreview bot={bot} visible={visible} instances={instances} last={last} advanced={advanced} advRow={advRow} simpleRow={simpleRow} deleting={Boolean(deleting)} working={working} waiting={waiting} teammateWait={teammateWait} queued={queued} failed={failed} unread={unread} />}
         {(simpleRow || advRow) && <RowStatusText working={working} failed={failed} unread={unread} />}
@@ -845,7 +848,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
     if (renaming) return;
     const insideRenameInput = event.target instanceof HTMLInputElement;
     if (botListItemPointerIntent(event.type, insideRenameInput) === "select") {
-      openBotRow(dispatch, bot, showThreads, selected);
+      openBotRow(dispatch, bot, showThreads);
     }
   };
 
@@ -874,7 +877,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
           if (drag && stepKey(event)) { event.preventDefault(); drag.step(bot.id, stepKey(event)!); return; }
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
-            openBotRow(dispatch, bot, showThreads, selected);
+            openBotRow(dispatch, bot, showThreads);
           }
         }}
         onContextMenu={onContextMenu}
@@ -882,6 +885,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
       >
         {body}
       </div>
+      {mark.badge}
       {showThreads && !iconOnly && hasThreadList && <button
         type="button"
         aria-label={t(threadsOpen ? "task.collapseNamed" : "task.expandNamed", { name: bot.name })}
@@ -1167,6 +1171,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
             {t("sidebar.newChat.title")}
           </button>}
           {!advanced && plusBot && <><button role="menuitem" className={plusItem} onClick={() => { setPlusOpen(false); dispatch({ type: "newTask", botId: plusBot.id }); }}><SquarePen size={16} className="shrink-0 text-ink-secondary" /><span className="min-w-0 truncate" title={plusBot.name}>{t("sidebar.newConversationWith", { name: plusBot.name })}</span></button><div role="separator" className={MENU_ITEM_SEPARATOR} /></>}
+          <NewThreadWithItem bots={state.bots} dispatch={dispatch} itemClass={plusItem} onClose={() => setPlusOpen(false)} />
           {(teamSettingsAllowed !== false || state.config?.team) && <button
             onClick={() => { setPlusOpen(false); dispatch({ type: "newBot" }); }}
             data-ui={ui("sidebar.new-bot")}
@@ -1371,7 +1376,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
           )}
           {!q && <NeedsYouButton compact={rail} />}{!q && <SidebarPeople compact={rail} onOpened={phone ? onClose : undefined} />}
           {unsectionedChief && (phone ? (
-            <PhoneHero bot={unsectionedChief} selected={botRow(unsectionedChief).selected} onOpen={() => openBotRow(dispatch, unsectionedChief, showThreads, botRow(unsectionedChief).selected)} onMenu={setMenu} />
+            <PhoneHero bot={unsectionedChief} selected={botRow(unsectionedChief).selected} onOpen={() => openBotRow(dispatch, unsectionedChief, showThreads)} onMenu={setMenu} />
           ) : (
             <div className="mb-1.5">
               <BotListItem {...botRow(unsectionedChief)} />
