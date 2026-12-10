@@ -138,6 +138,10 @@ which uses the `snap-store` environment (see [Snap publish workflow](#snap-publi
 `msstore-publish.yml` reads four `MSSTORE_*` secrets in its `publish` job,
 which uses the `microsoft-store` environment (see
 [Microsoft Store publish workflow](#microsoft-store-publish-workflow)).
+`security-review.yml` reads `ANTHROPIC_API_KEY` in its `review` job, which
+uses the `security-review` environment and skips every fork pull request. Its
+`comment` job has `pull-requests: write` and no environment; it checks out
+nothing and only posts a comment file (see [Security review](#security-review)).
 
 Two workflows read secrets in the `release` environment:
 
@@ -318,6 +322,54 @@ After a release, it closes the milestone of that release and opens the next one.
 It never replaces a milestone that a person set.
 The workflow is not part of the `CI` gate, so a failed run does not block a
 merge. See the [Milestones section of Releasing](releasing.md#milestones).
+
+## Security review
+
+`security-review.yml` is an advisory AI security review of one pull request.
+It runs the diff review mode of
+[cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill)
+at a pinned commit, with Claude Code at a pinned version as the reviewer. The
+review is not part of the `CI` gate and never fails on a finding, so it cannot
+block a merge. About half of the medium and low findings of such a review are
+noise: read each one as a lead, not as a verdict.
+
+**When it runs.** On a pull request from a branch of this repository that is
+not a draft and has the `needs-security-review` label: when it opens, is
+reopened, is marked ready, gets that label, or gets a new push. Set the
+repository variable `SECURITY_REVIEW_ALL_PRS` to `true` to review every
+pull request from this repository. A pull request from a fork is never
+reviewed, because GitHub gives its run no secret.
+
+**What the reviewer gets.** The packet of the skill: the change, the files
+around it, and the threat model `.oss-scanner/threat_model.md` from the base
+branch, so a pull request cannot rewrite its own rules. One agent session
+reads it with the `Read`, `Grep` and `Glob` tools only. It loads no settings,
+hooks, MCP servers or skills from the checkout, and it cannot read a file
+outside the checkout.
+
+**What it posts.** A comment with the findings inside the changed files, only
+when there is one. A finding in a file that the pull request does not change
+can be an open defect of `main`, and this repository is public, so the comment
+only counts such findings. The job summary gives both counts. A review that
+did not complete shows a warning in the run and posts nothing.
+
+**Settings.**
+
+| Name | Kind | Default | What it does |
+| --- | --- | --- | --- |
+| `ANTHROPIC_API_KEY` | secret of the `security-review` environment | none | The model key. Without it the job passes with a warning and reviews nothing. |
+| `SECURITY_REVIEW_MODEL` | repository variable | `opus` | The model of the reviewer. |
+| `SECURITY_REVIEW_BUDGET_USD` | repository variable | `3` | The most one review may spend. |
+| `SECURITY_REVIEW_ALL_PRS` | repository variable | unset | `true` reviews every same-repository pull request, not only the labelled ones. |
+
+Use a key of its own with a spend limit, so that it can be revoked alone.
+Anyone who can push a branch to this repository can run a workflow from that
+branch, so they can reach the key. Add required reviewers to the
+`security-review` environment if a person must approve each review.
+
+To update the skill or the agent CLI, read the change, then set `SKILL_REF` or
+`CLAUDE_CODE_VERSION` in the workflow. `scripts/ci-workflow.test.ts` holds the
+rules of this workflow.
 
 ## Required check
 

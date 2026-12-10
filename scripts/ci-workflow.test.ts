@@ -60,6 +60,9 @@ const SNAP = "snap-publish.yml";
 const MSSTORE = "msstore-publish.yml";
 // Artifact-only candidate build of the patched Windows browser engine. It never publishes and has no secret.
 const VENDOR = "browser-vendor-windows.yml";
+// The advisory AI security review of a same-repository pull request. Its model key is a secret of the `security-review` environment.
+const SECURITY = "security-review.yml";
+const SECURITY_ENV = "security-review";
 const image = workflows.get(IMAGE)!;
 const smoke = workflows.get(SMOKE)!;
 const LOGIN = "${{ secrets.GITHUB_TOKEN }}";
@@ -986,8 +989,8 @@ describe("msstore publish workflow", () => {
 });
 
 describe("CI workflows", () => {
-  it("keeps the CI workflow, the issue claims workflow, the milestones workflow, the Microsoft Store publish workflow, the npm publish workflow, the package workflows, the release workflow, the Windows browser vendor build, the deploy e2e workflow, the server sandbox e2e workflow, the two server image workflows and the snap publish workflow only", () => {
-    expect(files).toEqual([VENDOR, "ci.yml", "deploy-e2e.yml", "docs-links.yml", CLAIMS, MILESTONES, MSSTORE, NPM, ...packageFiles, RELEASE, SMOKE, IMAGE, "server-sandbox-e2e.yml", SNAP]);
+  it("keeps the CI workflow, the issue claims workflow, the milestones workflow, the Microsoft Store publish workflow, the npm publish workflow, the package workflows, the release workflow, the Windows browser vendor build, the deploy e2e workflow, the security review workflow, the server sandbox e2e workflow, the two server image workflows and the snap publish workflow only", () => {
+    expect(files).toEqual([VENDOR, "ci.yml", "deploy-e2e.yml", "docs-links.yml", CLAIMS, MILESTONES, MSSTORE, NPM, ...packageFiles, RELEASE, SECURITY, SMOKE, IMAGE, "server-sandbox-e2e.yml", SNAP]);
   });
 
   it("runs on pull requests, merge queue entries, pushes to main and manual starts only", () => {
@@ -1001,7 +1004,7 @@ describe("CI workflows", () => {
     }
   });
 
-  it("gives every workflow a read-only token, and write access only to a job behind the release environment, except the milestones job, the issue claims job, the redispatch jobs, the two package caller jobs and the server image job of the release workflow", () => {
+  it("gives every workflow a read-only token, and write access only to a job behind the release environment, except the milestones job, the issue claims job, the redispatch jobs, the two package caller jobs, the server image job of the release workflow and the security review comment job", () => {
     for (const [file, flow] of workflows) {
       expect(flow.permissions, file).toEqual({ contents: "read" });
       for (const [id, job] of Object.entries(flow.jobs)) {
@@ -1012,6 +1015,11 @@ describe("CI workflows", () => {
         }
         if (file === MILESTONES && id === "milestones") {
           expect(job.permissions, `${file} job ${id}`).toEqual({ contents: "read", issues: "write", "pull-requests": "write" });
+          expect(job.environment, `${file} job ${id}`).toBeUndefined();
+          continue;
+        }
+        if (file === SECURITY && id === "comment") {
+          expect(job.permissions, `${file} job ${id}`).toEqual({ "pull-requests": "write" });
           expect(job.environment, `${file} job ${id}`).toBeUndefined();
           continue;
         }
@@ -1051,6 +1059,10 @@ describe("CI workflows", () => {
         }
         if (file === RELEASE && id === "flatpak") {
           expect(job.environment, where).toBe(FLATPAK_ENV);
+          continue;
+        }
+        if (file === SECURITY && id === "review") {
+          expect(job.environment, where).toBe(SECURITY_ENV);
           continue;
         }
         expect(["release", "release-approval"], where).toContain(job.environment);
@@ -1101,7 +1113,7 @@ describe("CI workflows", () => {
     }
   });
 
-  it("reads no token, except the server image workflow once to sign in to the registry, the macOS commit step once to read the repository, the macOS and Windows attach steps once each to upload to the release, the release workflow once in each job that calls the GitHub API with the job token, and the release App token in the jobs that tag and publish, the milestones step once to call the GitHub API and the issue claims step once to call the GitHub API", () => {
+  it("reads no token, except the server image workflow once to sign in to the registry, the macOS commit step once to read the repository, the macOS and Windows attach steps once each to upload to the release, the release workflow once in each job that calls the GitHub API with the job token, and the release App token in the jobs that tag and publish, the milestones step once to call the GitHub API, the issue claims step once to call the GitHub API and the security review comment step once to post the comment", () => {
     expect(texts.get(IMAGE)!.split(LOGIN)).toHaveLength(2);
     expect(texts.get(IMAGE)!.split(READ_TOKEN)).toHaveLength(2);
     expect(texts.get(NPM)!.split(READ_TOKEN)).toHaveLength(3);
@@ -1112,6 +1124,7 @@ describe("CI workflows", () => {
     expect(texts.get(RELEASE)!.split(READ_TOKEN)).toHaveLength(8);
     expect(texts.get(MILESTONES)!.split(READ_TOKEN)).toHaveLength(2);
     expect(texts.get(CLAIMS)!.split(READ_TOKEN)).toHaveLength(2);
+    expect(texts.get(SECURITY)!.split(READ_TOKEN)).toHaveLength(2);
     for (const [file, original] of texts) {
       const text = (file === IMAGE ? original.replace(LOGIN, "") : original).replaceAll(READ_TOKEN, "").replaceAll(file === RELEASE ? APP_TOKEN : "\0", "");
       for (const forbidden of ["github.token", "GITHUB_TOKEN", "GH_TOKEN"]) {
@@ -1133,7 +1146,7 @@ describe("CI workflows", () => {
           continue;
         }
         expect(job, `${file} job ${id} passes secrets on`).not.toHaveProperty("secrets");
-        const owner = file === SNAP ? "snap-store" : file === MSSTORE ? "microsoft-store" : file === RELEASE && id === "flatpak" ? FLATPAK_ENV : "release";
+        const owner = file === SNAP ? "snap-store" : file === MSSTORE ? "microsoft-store" : file === RELEASE && id === "flatpak" ? FLATPAK_ENV : file === SECURITY ? SECURITY_ENV : "release";
         if (count(JSON.stringify(job)) > 0) expect(job.environment, `${file} job ${id}`).toBe(owner);
       }
     }
@@ -1160,8 +1173,8 @@ describe("CI workflows", () => {
     }
   });
 
-  it("reads a secret only in the Microsoft Store publish workflow, in the macOS package workflow, for the Apple signature, in the release workflow, in the server image workflow and in the snap publish workflow", () => {
-    expect(files.filter((file) => texts.get(file)!.includes("secrets."))).toEqual([MSSTORE, "package-macos.yml", RELEASE, IMAGE, SNAP]);
+  it("reads a secret only in the Microsoft Store publish workflow, in the macOS package workflow, for the Apple signature, in the release workflow, in the security review workflow, in the server image workflow and in the snap publish workflow", () => {
+    expect(files.filter((file) => texts.get(file)!.includes("secrets."))).toEqual([MSSTORE, "package-macos.yml", RELEASE, SECURITY, IMAGE, SNAP]);
   });
 
   it("drops the credentials of every checkout", () => {
@@ -1207,6 +1220,93 @@ describe("CI workflows", () => {
         }
       }
     }
+  });
+});
+
+describe("Security review workflow", () => {
+  const flow = workflows.get(SECURITY)!;
+  const text = texts.get(SECURITY)!;
+  const { review, comment } = flow.jobs as Record<string, Job>;
+  const find = (job: Job, name: string) => stepsOf(job).find((step) => step.name === name)!;
+
+  it("starts on pull request events only", () => {
+    expect(flow.on).toEqual({ pull_request: { types: ["opened", "reopened", "ready_for_review", "synchronize", "labeled"] } });
+  });
+
+  it("has two jobs: the review and the comment", () => {
+    expect(Object.keys(flow.jobs)).toEqual(["review", "comment"]);
+    for (const job of [review!, comment!]) {
+      expect(job["runs-on"]).toBe("ubuntu-24.04");
+      expect(job).toHaveProperty("timeout-minutes");
+    }
+  });
+
+  it("reviews a same-repository pull request that is not a draft and asks for the review, never a fork", () => {
+    for (const part of [
+      "github.event.pull_request.head.repo.full_name == github.repository",
+      "github.event.pull_request.draft != true",
+      "github.event.label.name == 'needs-security-review'",
+      "vars.SECURITY_REVIEW_ALL_PRS == 'true'",
+      "contains(github.event.pull_request.labels.*.name, 'needs-security-review')",
+    ]) expect(review!.if).toContain(part);
+  });
+
+  it("runs the review job with the default permissions, behind the security-review environment", () => {
+    expect(review!.permissions).toBeUndefined();
+    expect(review!.environment).toBe(SECURITY_ENV);
+  });
+
+  it("gives the model key to the env of the step that starts the agent only", () => {
+    const readers = stepsOf(review!).filter((step) => JSON.stringify(step).includes("secrets."));
+    expect(readers.map((step) => step.name)).toEqual(["Review"]);
+    expect(find(review!, "Review").env?.ANTHROPIC_API_KEY).toBe("${{ secrets.ANTHROPIC_API_KEY }}");
+    expect(text.match(/secrets\.[A-Z_]+/g)).toEqual(["secrets.ANTHROPIC_API_KEY"]);
+  });
+
+  it("gives the agent read-only tools and no settings, hooks or MCP servers from the checkout", () => {
+    const run = find(review!, "Review").run!;
+    for (const flag of [
+      "--tools Read,Grep,Glob",
+      "--disable-slash-commands",
+      "--setting-sources user",
+      "--strict-mcp-config",
+      "--permission-mode default",
+      "--no-session-persistence",
+      "--max-budget-usd",
+    ]) expect(run).toContain(flag);
+    expect(run).not.toMatch(/--dangerously|bypassPermissions|--allowedTools|--add-dir|--mcp-config/);
+    expect(run).toContain('grep -qF "$ANTHROPIC_API_KEY"');
+  });
+
+  it("runs the skill from a pinned commit and the agent CLI at a pinned version", () => {
+    expect(text).toMatch(/\n  SKILL_REF: [0-9a-f]{40}\n/);
+    expect(text).toMatch(/\n  CLAUDE_CODE_VERSION: \d+\.\d+\.\d+\n/);
+    const skill = stepsOf(review!).find((step) => step.with?.repository === "${{ env.SKILL_REPO }}")!;
+    expect(skill.with).toEqual({ repository: "${{ env.SKILL_REPO }}", ref: "${{ env.SKILL_REF }}", path: ".security-audit-skill", "persist-credentials": false });
+  });
+
+  it("never fails the pull request on a finding", () => {
+    expect(find(review!, "Gate").run).toContain("--fail-on never");
+    expect(text).not.toContain("continue-on-error");
+  });
+
+  it("shows only the findings inside the changed files", () => {
+    const gate = find(review!, "Gate").run!;
+    expect(gate).toContain('f.in_diff === "hunk" || f.in_diff === "file"');
+    expect(gate).toContain('--input "$dir/public.json"');
+    expect(find(review!, "Publish").run).toContain('cp "$dir/comment.md"');
+  });
+
+  it("posts the comment from a job that checks out nothing and runs no repository code", () => {
+    expect(comment!.needs).toBe("review");
+    expect(comment!.permissions).toEqual({ "pull-requests": "write" });
+    expect(stepsOf(comment!).some((step) => step.uses?.startsWith("actions/checkout@"))).toBe(false);
+    expect(runs(comment!)).toEqual(['gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@comment.md --silent']);
+    expect(JSON.stringify(comment)).not.toContain("secrets.");
+  });
+
+  it("installs no repository dependency", () => {
+    for (const forbidden of ["pnpm", "npm ci", "--frozen-lockfile"]) expect(text).not.toContain(forbidden);
   });
 });
 

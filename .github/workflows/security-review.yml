@@ -1,0 +1,183 @@
+name: Security review
+
+# An advisory AI security review of one pull request (docs/ci.md, "Security review").
+# It runs the diff review mode of a pinned copy of cloudflare/security-audit-skill: one read-only agent session reads the
+# change, the threat model .oss-scanner/threat_model.md from the base branch, and the files around the change.
+# It never blocks a merge: the job passes on every review result, and no ruleset requires it.
+#
+# How it keeps the model key safe:
+# - the trigger is `pull_request`, never `pull_request_target`, and the review job skips every pull request from a fork,
+#   so a fork's code never runs next to the key;
+# - the key is a secret of the `security-review` environment, and only the env of the one step that starts the agent
+#   reads it;
+# - the agent gets the Read, Grep and Glob tools only: no shell, no write, no network, no MCP server, no skill, and it
+#   loads no settings, hooks or MCP servers from the checkout (`--setting-sources user`, `--strict-mcp-config`);
+# - the skill's scripts come from a pinned commit of the skill, never from the pull request;
+# - a reply that holds the key is thrown away before anything is written from it;
+# - the job that posts the comment runs no repository code and reads the comment as data.
+# Because the repository is public, the comment shows only the findings inside the changed files. A finding in a file
+# that the pull request does not change can be an open defect of main, so the comment only counts it.
+# scripts/ci-workflow.test.ts holds these rules.
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize, labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push cancels the older review of the same pull request. Any other label gets a group of its own, so a label that
+  # starts no review never cancels one.
+  group: security-review-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && github.event.label.name != 'needs-security-review' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+env:
+  # The skill at a pinned commit. Update both together after reading the change of the skill.
+  SKILL_REPO: cloudflare/security-audit-skill
+  SKILL_REF: b76cf16b6b6b9d386f37ca15dbc8b4d292c9a7f6
+  # The agent CLI at a pinned version.
+  CLAUDE_CODE_VERSION: 2.1.332
+  THREAT_MODEL: .oss-scanner/threat_model.md
+  MAX_DIFF_BYTES: "160000"
+
+jobs:
+  review:
+    name: security review
+    # Same-repository pull requests only, never a draft, and only when the review is asked for: the pull request has
+    # the `needs-security-review` label, or the repository variable SECURITY_REVIEW_ALL_PRS is "true".
+    if: >-
+      ${{ github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.draft != true
+      && (github.event.action != 'labeled' || github.event.label.name == 'needs-security-review')
+      && (vars.SECURITY_REVIEW_ALL_PRS == 'true' || contains(github.event.pull_request.labels.*.name, 'needs-security-review')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: security-review
+    outputs:
+      comment: ${{ steps.publish.outputs.comment }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The packet builder needs the history back to the merge base.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.SKILL_REPO }}
+          ref: ${{ env.SKILL_REF }}
+          path: .security-audit-skill
+          persist-credentials: false
+      - name: Keep the skill out of the change
+        run: echo ".security-audit-skill/" >> .git/info/exclude
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+      - name: Install the agent CLI
+        run: npm install --prefix "$RUNNER_TEMP/agent" --no-save --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+      - name: Build the packet
+        id: packet
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set +e
+          node ".security-audit-skill/skills/security-audit/diff-review/build-packet.cjs" \
+            --base "origin/$BASE_REF" --threat-model "$THREAT_MODEL" --max-diff-bytes "$MAX_DIFF_BYTES" \
+            --out "$RUNNER_TEMP/review/packet.md" --meta "$RUNNER_TEMP/review/meta.json"
+          status=$?
+          set -e
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          # 10: only documentation, tests, lockfiles or generated files changed. Nothing to review.
+          if [ "$status" -ne 0 ] && [ "$status" -ne 10 ]; then exit "$status"; fi
+      - name: Review
+        if: steps.packet.outputs.status == '0'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODEL: ${{ vars.SECURITY_REVIEW_MODEL || 'opus' }}
+          BUDGET_USD: ${{ vars.SECURITY_REVIEW_BUDGET_USD || '3' }}
+        run: |
+          out="$RUNNER_TEMP/review/output.txt"
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::warning::The security-review environment has no ANTHROPIC_API_KEY secret, so no review ran."
+            : > "$out"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/agent-config"
+          CLAUDE_CONFIG_DIR="$RUNNER_TEMP/agent-config" DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 \
+            "$RUNNER_TEMP/agent/node_modules/.bin/claude" -p --model "$MODEL" --output-format json \
+            --no-session-persistence --tools Read,Grep,Glob --disable-slash-commands \
+            --setting-sources user --strict-mcp-config --permission-mode default --max-budget-usd "$BUDGET_USD" \
+            < "$RUNNER_TEMP/review/packet.md" > "$out" 2> "$RUNNER_TEMP/review/agent.stderr" || : > "$out"
+          if grep -qF "$ANTHROPIC_API_KEY" "$out"; then
+            echo "::warning::The reply of the agent held the model key. It was thrown away."
+            : > "$out"
+          fi
+          rm -rf "$RUNNER_TEMP/agent-config"
+      - name: Gate
+        id: gate
+        if: steps.packet.outputs.status == '0'
+        run: |
+          gate=".security-audit-skill/skills/security-audit/diff-review/gate.cjs"
+          dir="$RUNNER_TEMP/review"
+          set +e
+          node "$gate" --input "$dir/output.txt" --meta "$dir/meta.json" --repo . --fail-on never --allow-partial \
+            --json "$dir/result.json" --markdown "$dir/full.md"
+          status=$?
+          set -e
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::The security review did not complete (gate status $status)."
+            exit 0
+          fi
+          # Keep only the findings inside the changed files, and write the comment from them with the same gate.
+          node - "$dir/result.json" "$dir/public.json" "$dir/withheld.txt" <<'EOF'
+          const fs = require("fs");
+          const [input, output, withheldFile] = process.argv.slice(2);
+          const result = JSON.parse(fs.readFileSync(input, "utf8"));
+          const shown = result.findings.filter((f) => f.in_diff === "hunk" || f.in_diff === "file");
+          const keep = ["title", "severity", "confidence", "change", "category", "file", "line", "attacker", "path", "missing_control", "impact", "fix", "cwe"];
+          const findings = shown.map((f) => Object.fromEntries(keep.filter((k) => f[k] !== undefined).map((k) => [k, f[k]])));
+          fs.writeFileSync(output, JSON.stringify({ findings }));
+          fs.writeFileSync(withheldFile, String(result.findings.length - shown.length));
+          EOF
+          node "$gate" --input "$dir/public.json" --meta "$dir/meta.json" --repo . --fail-on never --allow-partial \
+            --json "$dir/public-result.json" --markdown "$dir/comment.md"
+      - name: Publish
+        id: publish
+        if: steps.gate.outputs.status == '0'
+        run: |
+          dir="$RUNNER_TEMP/review"
+          shown="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).findings.length)' "$dir/public-result.json")"
+          withheld="$(cat "$dir/withheld.txt")"
+          echo "Security review: $shown findings in the changed files, $withheld outside them." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$shown" = "0" ] && [ "$withheld" = "0" ]; then exit 0; fi
+          mkdir -p "$RUNNER_TEMP/publish"
+          cp "$dir/comment.md" "$RUNNER_TEMP/publish/comment.md"
+          if [ "$withheld" != "0" ]; then
+            printf '\n%s findings in files that this pull request does not change are not shown here. A maintainer can run the review locally to read them.\n' "$withheld" >> "$RUNNER_TEMP/publish/comment.md"
+          fi
+          echo "comment=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.publish.outputs.comment == 'true'
+        with:
+          name: security-review-comment
+          path: ${{ runner.temp }}/publish/comment.md
+          retention-days: 7
+
+  comment:
+    name: security review comment
+    needs: review
+    if: needs.review.outputs.comment == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: security-review-comment
+      - name: Post the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@comment.md --silent
