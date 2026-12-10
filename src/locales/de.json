@@ -4231,5 +4231,16 @@
   "panel.status.running": "Läuft",
   "panel.status.waiting": "Wartet auf dich",
   "panel.status.failed": "Fehlgeschlagen",
-  "panel.status.done": "Fertig"
+  "panel.status.done": "Fertig",
+  "panel.filters.aria": "Threads filtern",
+  "panel.filter.all": "Alle",
+  "panel.filter.active": "Aktiv",
+  "panel.filter.waiting": "Warten auf mich",
+  "panel.search": "Threads suchen",
+  "panel.search.empty": "Keine passenden Threads",
+  "panel.hide": "Thread-Liste ausblenden",
+  "panel.show": "Thread-Liste einblenden",
+  "panel.badge.running": "{count} laufen",
+  "panel.badge.waiting": "{count} warten auf dich",
+  "panel.badge.failed": "{count} fehlgeschlagen"
 }

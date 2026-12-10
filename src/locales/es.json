@@ -6587,5 +6587,16 @@
   "panel.status.running": "En ejecución",
   "panel.status.waiting": "Esperando por ti",
   "panel.status.failed": "Falló",
-  "panel.status.done": "Listo"
+  "panel.status.done": "Listo",
+  "panel.filters.aria": "Filtrar hilos",
+  "panel.filter.all": "Todos",
+  "panel.filter.active": "Activos",
+  "panel.filter.waiting": "Esperando por mí",
+  "panel.search": "Buscar hilos",
+  "panel.search.empty": "Ningún hilo coincide",
+  "panel.hide": "Ocultar la lista de hilos",
+  "panel.show": "Mostrar la lista de hilos",
+  "panel.badge.running": "{count} en ejecución",
+  "panel.badge.waiting": "{count} esperando por ti",
+  "panel.badge.failed": "{count} fallaron"
 }
