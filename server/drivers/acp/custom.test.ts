@@ -72,6 +72,9 @@ describe("CustomAcpDriver turns (fake CLI)", () => {
   afterEach(async () => {
     delete process.env.FAKE_ACP_MODE;
     delete process.env.FAKE_ACP_DUMP;
+    delete process.env.FAKE_ACP_VERSION_REJECT;
+    delete process.env.FAKE_ACP_AGENT_NAME;
+    delete process.env.FAKE_ACP_AGENT_VERSION;
     delete process.env.XAI_API_KEY;
     recorder?.stop();
     await instance?.dispose();
@@ -125,5 +128,26 @@ describe("CustomAcpDriver turns (fake CLI)", () => {
     await create();
     const snapshot = await instance.snapshot();
     expect(snapshot).toMatchObject({ state: "available" });
+  });
+
+  it("reads the version from the initialize answer when the CLI rejects --version", async () => {
+    process.env.FAKE_ACP_VERSION_REJECT = "1";
+    process.env.FAKE_ACP_AGENT_NAME = "mcode";
+    process.env.FAKE_ACP_AGENT_VERSION = "0.8.5";
+    await create();
+    expect(await instance.snapshot()).toMatchObject({ state: "available", version: "0.8.5" });
+  });
+
+  it("stays unavailable when the CLI rejects --version and initialize names no usable version", async () => {
+    process.env.FAKE_ACP_VERSION_REJECT = "1";
+    await create();
+    expect(await instance.snapshot()).toMatchObject({ state: "unavailable", reason: expect.stringContaining("version check failed") });
+  });
+
+  it("stays unavailable when the CLI rejects --version and initialize fails", async () => {
+    process.env.FAKE_ACP_VERSION_REJECT = "1";
+    process.env.FAKE_ACP_MODE = "exit-early";
+    await create();
+    expect(await instance.snapshot()).toMatchObject({ state: "unavailable", reason: expect.stringContaining("version check failed") });
   });
 });
