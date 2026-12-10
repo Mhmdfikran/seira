@@ -8466,6 +8466,7 @@
   "activity.panel.emptyThread": "Nothing yet in this thread. Choose All threads to see everything {name} did.",
   "activity.panel.error": "Couldn't load: {message}",
   "activity.panel.empty": "Nothing yet. Once {name} runs a tool or asks for an approval, it shows up here.",
+  "activity.panel.adminOnly": "Only admins can see a bot's activity.",
   "activity.panel.loading": "Loading…",
   "activity.panel.openOtherTask": "{tool} (in another task, click to open it)",
   "templates.title": "Templates",
