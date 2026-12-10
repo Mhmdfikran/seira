@@ -7,7 +7,8 @@ import { api, formatTime, visibleMessages, currentTaskBot, botOpensTo, openBot, 
 import { approvalModeFor } from "../../shared/approval-mode";
 import { liveActivityLabel, sidebarMessage } from "@/lib/live-activity";
 import { ADV_ACTIONS_PAD_1, ADV_ACTIONS_PAD_3, AdvancedRoomStack, AdvancedRoomText, AdvancedThreadText } from "./SidebarAdvancedRows"; import { advancedSectionAdd } from "./sidebar-advanced-add"; import { formatRowTime } from "./sidebar-row-time"; import { BotRowPreview } from "./SidebarBotRowPreview";
-import { openBotRow } from "@/state/thread-navigation";
+import { openBotRow, openRoomRow } from "@/state/thread-navigation";
+import { usePanelLayout } from "@/lib/panel-layout";
 
 import { BotAvatar } from "./Avatar";
 import { BotModelBadge, botTooltip } from "./BotModelBadge"; import { SidebarBotRole } from "./BotRole";
@@ -156,7 +157,7 @@ export const GroupListItem = memo(function GroupListItem({
   onMenu: (menu: { groupId: string; x: number; y: number }) => void;
 }) {
   const dispatch = useStoreDispatch(), bots = useStoreSelector((s) => s.bots, sameDrawnBots), instances = useStoreSelector((s) => s.instances);
-  const advanced = useAdvancedMode();
+  const advanced = useAdvancedMode(), panel = usePanelLayout();
   const selected = useStoreSelector((s) => s.activeView === "chat" && s.selectedId === group.id);
   const [threadsOpen, setThreadsOpen] = useSearchDisclosure(`group:${group.id}`, query ?? "", searchMatchesThreads(query ?? "", group.tasks), selected);
   const wasSelected = useRef(selected);
@@ -164,7 +165,7 @@ export const GroupListItem = memo(function GroupListItem({
     if (selected && !wasSelected.current) setThreadsOpen(true);
     wasSelected.current = selected;
   }, [selected]);
-  const hasThreadList = (group.tasks?.length ?? 1) > 1 || Boolean(query);
+  const hasThreadList = !panel && ((group.tasks?.length ?? 1) > 1 || Boolean(query));
   const expanded = !group.dm && threadsOpen && density !== "icons" && hasThreadList;
   const simpleRow = !advanced && density === "comfortable";
   const advRow = advanced && density !== "icons";
@@ -182,7 +183,7 @@ export const GroupListItem = memo(function GroupListItem({
       data-sidebar-group-row={group.id}
       data-ui={ui("sidebar.group")}
       aria-current={selected && !expanded ? "page" : undefined}
-      onClick={() => dispatch({ type: "select", id: group.id })}
+      onClick={() => panel ? openRoomRow(dispatch, group) : dispatch({ type: "select", id: group.id })}
       onContextMenu={(e) => {
         e.preventDefault();
         onMenu({ groupId: group.id, x: e.clientX, y: e.clientY });
@@ -668,7 +669,7 @@ export interface BotRowProps {
   pendingQueued: AppState["pendingQueued"]; routineRuns?: AppState["routineRuns"];
   instances: InstanceInfo[];
   liveCall: AppState["liveCall"];
-  locale: string;
+  locale: string; panel?: boolean;
   /** Paused by the person, by itself or with its department: it takes no new work. */ held?: boolean;
   density: SidebarDensity;
   query: string;
@@ -684,7 +685,7 @@ export function botRowProps<State extends Pick<AppState, "activeView" | "selecte
   state: State,
   dispatch: Dispatch<Action>,
   bot: Bot,
-  layout: Pick<BotRowProps, "density" | "query" | "onMenu" | "renameRequest" | "botDrag" | "botDrop" | "botDragging">,
+  layout: Pick<BotRowProps, "panel" | "density" | "query" | "onMenu" | "renameRequest" | "botDrag" | "botDrop" | "botDragging">,
 ): BotRowProps {
   const selected = state.activeView === "chat" && state.selectedId === bot.id;
   const reveal = state.revealThread;
@@ -710,7 +711,7 @@ export function useVisibleMessages(bot: Bot): Message[] {
 }
 
 export const BotListItem = memo(function BotListItem(props: BotRowProps) {
-  const advanced = useAdvancedMode();
+  const advanced = useAdvancedMode(), panel = props.panel === true;
   const { bot, selected, deleting, mascotMotion, reveal, pendingQueued, instances, liveCall, density, query, dispatch, onMenu, renameRequest, botDrag: drag, botDrop: drop, botDragging: dragging } = props;
   const showThreads = useShowThreads();
   const liveMedia = useLiveMedia();
@@ -719,7 +720,7 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
   const [creatingProject, setCreatingProject] = useState(false);
   const [threadsOpen, setThreadsOpen] = useSearchDisclosure(`bot:${bot.id}`, showThreads ? query : "", searchMatchesThreads(query, bot.tasks, bot.projects));
   useEffect(() => { if (reveal && showThreads) setThreadsOpen(true); }, [reveal, showThreads]);
-  const hasThreadList = (bot.tasks?.filter((task) => !task.routineRunId).length ?? 1) > 1 || (bot.projects?.length ?? 0) > 0 || Boolean(query);
+  const hasThreadList = !panel && ((bot.tasks?.filter((task) => !task.routineRunId).length ?? 1) > 1 || (bot.projects?.length ?? 0) > 0 || Boolean(query));
   const iconOnly = density === "icons";
   const expanded = showThreads && !iconOnly && threadsOpen && hasThreadList;
   useEffect(() => { if (iconOnly) setRenaming(false); }, [iconOnly]);
@@ -911,10 +912,10 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
         </span>
       )}
     </div>
-    {advanced && !iconOnly && threadsOpen && hasThreadList && <BotThreadList {...props} hidden={!showThreads}
+    {advanced && !panel && !iconOnly && threadsOpen && hasThreadList && <BotThreadList {...props} hidden={!showThreads}
       activityLabel={liveActivityLabel(sidebarMessage(last))}
       query={bot.name.toLowerCase().includes(query.toLowerCase()) || bot.title.toLowerCase().includes(query.toLowerCase()) ? "" : query} />}
-    {(advanced || (!iconOnly && (waiting || unread || bot.tasks?.some(runningRoutineRun)))) && <SidebarBotActivity bot={bot} rowThreadId={selected ? bot.threadId : botOpensTo(bot, showThreads)} density={density} pendingQueued={pendingQueued} dispatch={dispatch} waitingOnly={!advanced} runsOnly={expanded} />}
+    {!panel && (advanced || (!iconOnly && (waiting || unread || bot.tasks?.some(runningRoutineRun)))) && <SidebarBotActivity bot={bot} rowThreadId={selected ? bot.threadId : botOpensTo(bot, showThreads)} density={density} pendingQueued={pendingQueued} dispatch={dispatch} waitingOnly={!advanced} runsOnly={expanded} />}
     {showThreads && creatingProject && <BotProjectDialog bot={bot} onClose={() => setCreatingProject(false)} />}
     </>
   );
@@ -966,7 +967,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
   const deletingRoom = deletingRoomId ? state.groups.find((g) => g.id === deletingRoomId) : undefined;
   const [plusOpen, setPlusOpen] = useState(false);
   const plusMotion = useMenuMotion(plusOpen);
-  const advanced = useAdvancedMode();
+  const advanced = useAdvancedMode(), panel = usePanelLayout();
   const attentionPinned = useAttentionPinned();
   const inboxSupport = useInboxSupport();
   const [newRoom, setNewRoom] = useState(false);
@@ -996,7 +997,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
   const searchShown = searchOpen || query !== "";
   const closeSearch = () => { setSearchOpen(false); setQuery(""); };
   const pinnedCircles = usePinnedCircles();
-  const universalPins = useUniversalPins(), flat = !useGroupByDepartment() && advanced;
+  const universalPins = useUniversalPins(), flat = !useGroupByDepartment() && advanced && !panel;
   const [pinnedCircleThreadsCollapsed, setPinnedCircleThreadsCollapsed] = useState(true);
 
   useEffect(() => {
@@ -1127,7 +1128,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
   const attention = crossBotAttentionThreads(state.bots, state.pendingQueued, undefined, state.groups);
   const pinnedThreads = crossBotPinnedThreads(state.bots, state.groups, state.pendingQueued);
   const pendingBotUndo = teamFeedback?.restoreBot;
-  const botRow = (bot: Bot) => botRowProps(state, dispatch, bot, { density, query: q, onMenu: setMenu, renameRequest: renameRequest?.botId === bot.id ? renameRequest.nonce : 0, ...drops.row(bot.id) });
+  const botRow = (bot: Bot) => botRowProps(state, dispatch, bot, { panel, density, query: q, onMenu: setMenu, renameRequest: renameRequest?.botId === bot.id ? renameRequest.nonce : 0, ...drops.row(bot.id) });
   const canAddBots = teamSettingsAllowed !== false || Boolean(state.config?.team);
   const advancedAdd = (id: string, sectionName: string | null | undefined) => advancedSectionAdd({ bots: state.bots, canAddBots, manageDepartments: !remoteClient && layoutInteractive, newBot: () => dispatch({ type: "newBot" }), newRoom: () => setNewRoom(true), moveToTeam: setMoveToTeam }, id, sectionName);
   const railSearch = () => {
@@ -1300,7 +1301,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
           >
             <Search size={20} strokeWidth={1.5} />
           </button>}
-          {advanced && inboxSupport === "no" && <SidebarActiveThreads entries={attention} icons={density === "icons"} phone={phone} dispatch={dispatch} />}
+          {advanced && !panel && inboxSupport === "no" && <SidebarActiveThreads entries={attention} icons={density === "icons"} phone={phone} dispatch={dispatch} />}
           {plusControl}
         </div>}
       </div>
@@ -1342,7 +1343,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
         </div>
       )}
 
-      {attentionPinned && density !== "icons" && (
+      {attentionPinned && !panel && density !== "icons" && (
         <SidebarAttentionPanel
           entries={attention}
           onUnpin={() => setAttentionPinned(false)}
@@ -1352,7 +1353,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
         />
       )}
 
-      {density !== "icons" && (
+      {density !== "icons" && !panel && (
         <SidebarPinnedThreadsPanel
           entries={pinnedThreads}
           now={now}
@@ -1485,7 +1486,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
             );
           })}
           <OtherPlaceBots query={query} /><MovedBotRows bots={state.bots} /><MovedToMyCloudRow bots={state.bots} /><SearchResults query={query} onLanded={() => { setQuery(""); setSearchOpen(false); }} />
-          {showPinnedCircleThreads && (
+          {showPinnedCircleThreads && !panel && (
             <PinnedCircleThreadSection
               bots={pinnedBots}
               collapsed={pinnedCircleThreadsCollapsed}

@@ -4222,5 +4222,14 @@
   "settings.updates.downloadOnly": "Diese Kopie von {app} aktualisiert sich nicht selbst. Neue Versionen gibt es auf der Website.",
   "settings.updates.checkFailed": "Die Suche nach Updates ist fehlgeschlagen. Versuche es erneut oder lade die neueste Version von der Website.",
   "sidebar.update.downloadOnly": "Neueste Version holen",
-  "settings.ai.providersAdminOnly": "Nur die Inhaberin oder der Inhaber oder ein Admin kann hier KI-Anbieter verwalten. Frag sie oder ihn, oder melde dich als Admin an."
+  "settings.ai.providersAdminOnly": "Nur die Inhaberin oder der Inhaber oder ein Admin kann hier KI-Anbieter verwalten. Frag sie oder ihn, oder melde dich als Admin an.",
+  "settings.interfaceMode.title": "Ansicht",
+  "settings.interfaceMode.simple": "Einfach",
+  "settings.interfaceMode.advanced": "Erweitert",
+  "settings.interfaceMode.panel": "Panel",
+  "panel.threads.aria": "Threads von {name}",
+  "panel.status.running": "Läuft",
+  "panel.status.waiting": "Wartet auf dich",
+  "panel.status.failed": "Fehlgeschlagen",
+  "panel.status.done": "Fertig"
 }

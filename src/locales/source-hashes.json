@@ -4193,7 +4193,16 @@
       "server.whatsappAgent.paused": "248e2e3f696c69b2cb5fb5256153117da34408db2c7132152dfa702dbf677d74",
       "server.whatsappAgent.failed": "f72facc6a9853282147af0ce7f5c7d60eb8aefd153d83f421f035fdbbd0a651d",
       "server.whatsappAgent.tooBig": "47b06d486ad386773660487b616d83eb03eb83f306304c079dac8aa76a86b01c",
-      "server.whatsappAgent.unsupported": "ad607cd24c5110cf6db3f9484f8b6392797bfe43912f786876381224a4815340"
+      "server.whatsappAgent.unsupported": "ad607cd24c5110cf6db3f9484f8b6392797bfe43912f786876381224a4815340",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "es": {
       "settings.pool.title": "195d8d42ad3fd3c1123677dc2b3b825415b371f0838b99f357cea311f2c39ff2",
@@ -10759,7 +10768,16 @@
       "palette.action.nowSimple": "39e9927d2a82f53e66ff7a57c308010224933971c93365cc02d7fe238b44ca21",
       "palette.action.nowAdvanced": "551da37e5dadf4f79106bf78ef77451fff3d3f7b9ba836e915c2b5d850f1aa71",
       "shortcuts.desktopOnly": "f0aedfb1decfdbddb8e0a1741d4cc72bdd22739ed3396e0693f1263f6b9bf729",
-      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674"
+      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "fr": {
       "settings.pool.title": "195d8d42ad3fd3c1123677dc2b3b825415b371f0838b99f357cea311f2c39ff2",
@@ -14717,7 +14735,16 @@
       "palette.action.nowSimple": "39e9927d2a82f53e66ff7a57c308010224933971c93365cc02d7fe238b44ca21",
       "palette.action.nowAdvanced": "551da37e5dadf4f79106bf78ef77451fff3d3f7b9ba836e915c2b5d850f1aa71",
       "shortcuts.desktopOnly": "f0aedfb1decfdbddb8e0a1741d4cc72bdd22739ed3396e0693f1263f6b9bf729",
-      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674"
+      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "hi": {
       "settings.pool.title": "195d8d42ad3fd3c1123677dc2b3b825415b371f0838b99f357cea311f2c39ff2",
@@ -18555,7 +18582,16 @@
       "palette.action.nowSimple": "39e9927d2a82f53e66ff7a57c308010224933971c93365cc02d7fe238b44ca21",
       "palette.action.nowAdvanced": "551da37e5dadf4f79106bf78ef77451fff3d3f7b9ba836e915c2b5d850f1aa71",
       "shortcuts.desktopOnly": "f0aedfb1decfdbddb8e0a1741d4cc72bdd22739ed3396e0693f1263f6b9bf729",
-      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674"
+      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "ja": {
       "server.privateDesktop.downloadCard": "343222ee746bf4ce6ca3d58a60e4b7da390a42b0d0c9b9b695b36a9960fb6df5",
@@ -26573,7 +26609,16 @@
       "palette.action.nowSimple": "39e9927d2a82f53e66ff7a57c308010224933971c93365cc02d7fe238b44ca21",
       "palette.action.nowAdvanced": "551da37e5dadf4f79106bf78ef77451fff3d3f7b9ba836e915c2b5d850f1aa71",
       "shortcuts.desktopOnly": "f0aedfb1decfdbddb8e0a1741d4cc72bdd22739ed3396e0693f1263f6b9bf729",
-      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674"
+      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "pt-br": {
       "voice.gemini.keyPlaceholder": "8c87ba2043a4a89d63c90cae8a6dafd5cbd193652e923b97988e381a74773e10",
@@ -27077,6 +27122,12 @@
       "server.teamSlack.direct": "373ba43ec0c11e5d29530d434a32d074462c54e2674c2112b88ead9db5f39ccb",
       "server.teamSlack.channel": "278ba4330c539df0ef4c273e6585467ecc3981d17ca5289dc105567041674de6",
       "server.teamSlack.channelUnnamed": "bec8ce235c21024fd80e2e4cdb41eaff6b45fbe13b44ff0660047d131ce3d624",
+      "server.whatsappAgent.test": "70bbb40a083c44e7509dcc4efd7335a16e84c48efe0b2352def2bea7601138ed",
+      "server.whatsappAgent.waiting": "e7305539ceb4d0e85d9bceb8110f845a90399a6c9e073b795a3b8cbc0bdb38fb",
+      "server.whatsappAgent.paused": "248e2e3f696c69b2cb5fb5256153117da34408db2c7132152dfa702dbf677d74",
+      "server.whatsappAgent.failed": "f72facc6a9853282147af0ce7f5c7d60eb8aefd153d83f421f035fdbbd0a651d",
+      "server.whatsappAgent.tooBig": "47b06d486ad386773660487b616d83eb03eb83f306304c079dac8aa76a86b01c",
+      "server.whatsappAgent.unsupported": "ad607cd24c5110cf6db3f9484f8b6392797bfe43912f786876381224a4815340",
       "server.teammates.personAssistantAnswered": "32503098cc39a9176f1ca8940d3d2247d8fe5ac9418ceb39ab1481643c4fc3a8",
       "server.teammates.told": "63e980e8d2b333f48aa186a9c8ca2bbf81550e6fd530a324b75a8e7eb37ac78a",
       "server.noAi.member": "0f76cb1596fc712ca7ba6cdca319539d35ff3490722d75a2fe069676ede3bb28",
@@ -34568,6 +34619,7 @@
       "activity.panel.emptyThread": "d90028584551f275f2dd6b179b328237fbd7446e0f8a941bd74f0403d355e497",
       "activity.panel.error": "c5b07fc6304c44d3964a1551c1e8260e49ded4219b6e1d6035dcbd8632bcd5f6",
       "activity.panel.empty": "f9ebb74570acba69899de0e0a52bb5e621a8333e5b2bd737f9910da6fc00c1fe",
+      "activity.panel.adminOnly": "94266aaeb18eaf43fda2c7c3c2dba30db84563b94c57f650c0d8fa8714802886",
       "activity.panel.loading": "ba3bbbe10d8bef66441c88536ce7b8e724e2829b59a3da658654f4961cd61ae5",
       "activity.panel.openOtherTask": "068fa2770a2326a111401f459602c08282d10fbd3456b48d2e3757a6d52b8277",
       "templates.title": "56b564b75c7fdb488865f2198ec362f9c0f5c0b631b28c15eb387b43029f28dc",
@@ -37739,6 +37791,7 @@
       "chat.notice.computerSystemUnsupported": "08530a5e4f50a588d4bb0fe0de3806ba3593936a8ca739f0a092f7eee1ea563a",
       "chat.notice.computerAiUnsupported": "6d9ae505ea50b010118c9b8dec93541889b39923edae9b4e5f06103ef9964f22",
       "serverError.engine.signedOut": "289d1731e8149d5d12d30df14deeb90f2cfd057a66fba105c0fcc6f6ef4e5a13",
+      "serverError.memory.waitGaveUpComputer": "016a51894a3d2ea3b1ec2877948d6625497ee01848745fca58f5b37bc09cbb4f",
       "serverError.engine.rootFullAccess": "20fce05e791e8ab0b3605d032236fd424392e62309b7f8c60a3fffb1fa739e87",
       "attach.loadingName": "134f558e5a3ec73e3f44a5439d59a191376e845b26afa9a04ad55404f83b8cab",
       "serverError.mcp.personalHeadersShared": "8d7232075cb7dcfc5fbe2b1b9e7f02ace4651a0c890005c13a11310e40b9a41f",
@@ -37823,6 +37876,7 @@
       "chat.notice.memoryReclaimedTaskDetail": "8692d2880c5425cd005f7002561ae2d7850e41209d0dcf40b1e098a9ea1725f8",
       "chat.notice.outOfProcesses": "7dd799040935793afd9a12757698c404c5b9d9a83d9a749dda145d05607a5a85",
       "chat.notice.outOfRoomComputer": "85aeb20999a2e0d44bd05b0e9bbba6d5954e88b819ff1f7853211fd25579164e",
+      "chat.notice.memoryWaitGaveUpComputer": "016a51894a3d2ea3b1ec2877948d6625497ee01848745fca58f5b37bc09cbb4f",
       "server.personFirst.stoppedSeconds": "9ccef9cb0269e710e1fb314a11834a4033b48d66cb54ca6b38e8c7a2fdcb9a8a",
       "server.runOwner.onlyAskerStops": "832c893848422bf9040e17b415756f5466d3988354b4e661cb73511be36ff56e",
       "server.runOwner.notYourQueued": "18216333edfdf5e36266b29f5fb8f41152345ab4700f69fe64a0f609743fe25d",
@@ -39894,12 +39948,15 @@
       "whiteboard.drop.full": "669eca0c80d1d887072d20f7cf1f758566ac1da76944f2828f70d0a9d5b5c747",
       "whiteboard.drop.failed": "98939200359f2b31c2d6609d2181a6ac2390dab0f07625dbe4f0d4305ecbf16a",
       "whiteboard.drop.tableTooBig": "774960f4b0a06d95f4692586b0ab04158a8a3b144f64dd60b7ef720542538445",
-      "server.whatsappAgent.test": "70bbb40a083c44e7509dcc4efd7335a16e84c48efe0b2352def2bea7601138ed",
-      "server.whatsappAgent.waiting": "e7305539ceb4d0e85d9bceb8110f845a90399a6c9e073b795a3b8cbc0bdb38fb",
-      "server.whatsappAgent.paused": "248e2e3f696c69b2cb5fb5256153117da34408db2c7132152dfa702dbf677d74",
-      "server.whatsappAgent.failed": "f72facc6a9853282147af0ce7f5c7d60eb8aefd153d83f421f035fdbbd0a651d",
-      "server.whatsappAgent.tooBig": "47b06d486ad386773660487b616d83eb03eb83f306304c079dac8aa76a86b01c",
-      "server.whatsappAgent.unsupported": "ad607cd24c5110cf6db3f9484f8b6392797bfe43912f786876381224a4815340"
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "zh": {
       "server.privateDesktop.downloadCard": "343222ee746bf4ce6ca3d58a60e4b7da390a42b0d0c9b9b695b36a9960fb6df5",
@@ -50038,7 +50095,16 @@
       "palette.action.nowSimple": "39e9927d2a82f53e66ff7a57c308010224933971c93365cc02d7fe238b44ca21",
       "palette.action.nowAdvanced": "551da37e5dadf4f79106bf78ef77451fff3d3f7b9ba836e915c2b5d850f1aa71",
       "shortcuts.desktopOnly": "f0aedfb1decfdbddb8e0a1741d4cc72bdd22739ed3396e0693f1263f6b9bf729",
-      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674"
+      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "zh-tw": {
       "server.privateDesktop.downloadCard": "343222ee746bf4ce6ca3d58a60e4b7da390a42b0d0c9b9b695b36a9960fb6df5",
@@ -60267,7 +60333,16 @@
       "palette.action.nowSimple": "39e9927d2a82f53e66ff7a57c308010224933971c93365cc02d7fe238b44ca21",
       "palette.action.nowAdvanced": "551da37e5dadf4f79106bf78ef77451fff3d3f7b9ba836e915c2b5d850f1aa71",
       "shortcuts.desktopOnly": "f0aedfb1decfdbddb8e0a1741d4cc72bdd22739ed3396e0693f1263f6b9bf729",
-      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674"
+      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "uk": {
       "settings.pool.title": "195d8d42ad3fd3c1123677dc2b3b825415b371f0838b99f357cea311f2c39ff2",
@@ -64524,7 +64599,16 @@
       "palette.action.nowSimple": "39e9927d2a82f53e66ff7a57c308010224933971c93365cc02d7fe238b44ca21",
       "palette.action.nowAdvanced": "551da37e5dadf4f79106bf78ef77451fff3d3f7b9ba836e915c2b5d850f1aa71",
       "shortcuts.desktopOnly": "f0aedfb1decfdbddb8e0a1741d4cc72bdd22739ed3396e0693f1263f6b9bf729",
-      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674"
+      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "vi": {
       "settings.pool.title": "195d8d42ad3fd3c1123677dc2b3b825415b371f0838b99f357cea311f2c39ff2",
@@ -70594,7 +70678,16 @@
       "palette.action.nowSimple": "39e9927d2a82f53e66ff7a57c308010224933971c93365cc02d7fe238b44ca21",
       "palette.action.nowAdvanced": "551da37e5dadf4f79106bf78ef77451fff3d3f7b9ba836e915c2b5d850f1aa71",
       "shortcuts.desktopOnly": "f0aedfb1decfdbddb8e0a1741d4cc72bdd22739ed3396e0693f1263f6b9bf729",
-      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674"
+      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "tr": {
       "settings.pool.title": "195d8d42ad3fd3c1123677dc2b3b825415b371f0838b99f357cea311f2c39ff2",
@@ -76664,7 +76757,16 @@
       "palette.action.nowSimple": "39e9927d2a82f53e66ff7a57c308010224933971c93365cc02d7fe238b44ca21",
       "palette.action.nowAdvanced": "551da37e5dadf4f79106bf78ef77451fff3d3f7b9ba836e915c2b5d850f1aa71",
       "shortcuts.desktopOnly": "f0aedfb1decfdbddb8e0a1741d4cc72bdd22739ed3396e0693f1263f6b9bf729",
-      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674"
+      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "pl": {
       "settings.pool.title": "195d8d42ad3fd3c1123677dc2b3b825415b371f0838b99f357cea311f2c39ff2",
@@ -83867,7 +83969,16 @@
       "palette.action.nowSimple": "39e9927d2a82f53e66ff7a57c308010224933971c93365cc02d7fe238b44ca21",
       "palette.action.nowAdvanced": "551da37e5dadf4f79106bf78ef77451fff3d3f7b9ba836e915c2b5d850f1aa71",
       "shortcuts.desktopOnly": "f0aedfb1decfdbddb8e0a1741d4cc72bdd22739ed3396e0693f1263f6b9bf729",
-      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674"
+      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "ru": {
       "settings.pool.title": "195d8d42ad3fd3c1123677dc2b3b825415b371f0838b99f357cea311f2c39ff2",
@@ -91119,7 +91230,16 @@
       "palette.action.nowSimple": "39e9927d2a82f53e66ff7a57c308010224933971c93365cc02d7fe238b44ca21",
       "palette.action.nowAdvanced": "551da37e5dadf4f79106bf78ef77451fff3d3f7b9ba836e915c2b5d850f1aa71",
       "shortcuts.desktopOnly": "f0aedfb1decfdbddb8e0a1741d4cc72bdd22739ed3396e0693f1263f6b9bf729",
-      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674"
+      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "it": {
       "settings.pool.title": "195d8d42ad3fd3c1123677dc2b3b825415b371f0838b99f357cea311f2c39ff2",
@@ -98189,7 +98309,16 @@
       "palette.action.nowSimple": "39e9927d2a82f53e66ff7a57c308010224933971c93365cc02d7fe238b44ca21",
       "palette.action.nowAdvanced": "551da37e5dadf4f79106bf78ef77451fff3d3f7b9ba836e915c2b5d850f1aa71",
       "shortcuts.desktopOnly": "f0aedfb1decfdbddb8e0a1741d4cc72bdd22739ed3396e0693f1263f6b9bf729",
-      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674"
+      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     },
     "ko": {
       "settings.pool.title": "195d8d42ad3fd3c1123677dc2b3b825415b371f0838b99f357cea311f2c39ff2",
@@ -105904,7 +106033,16 @@
       "palette.action.nowSimple": "39e9927d2a82f53e66ff7a57c308010224933971c93365cc02d7fe238b44ca21",
       "palette.action.nowAdvanced": "551da37e5dadf4f79106bf78ef77451fff3d3f7b9ba836e915c2b5d850f1aa71",
       "shortcuts.desktopOnly": "f0aedfb1decfdbddb8e0a1741d4cc72bdd22739ed3396e0693f1263f6b9bf729",
-      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674"
+      "shortcuts.open-settings": "3f940108cb1ecd9c0090da0b51b45f9fe673f00b22c7ffe3d013319b97456674",
+      "settings.interfaceMode.title": "dcc839a4015c4b7dd9db959a8f757833b8adb92462a751b973386e453c6d58a3",
+      "settings.interfaceMode.simple": "3fee95da5ab69ebfdc16ec892b754105a11c20203054a6c6bcc0a60176891043",
+      "settings.interfaceMode.advanced": "9f088dbebd6c3c70a5ddbc2c943b11e4ca9acea5757b0b4f2b32479f0dbb747e",
+      "settings.interfaceMode.panel": "d0d91173008b6f839a8380e77582a9072bef1d0971459683f35ca072792818f5",
+      "panel.threads.aria": "f9959ddf8767754ab0b6e0bde281f0c69ebdff4c85773425266aecfe2ff62de6",
+      "panel.status.running": "f4ccae29e1bb0c20a124570a1b43f4347ea94bba9f84ffdfddd9c7445b126128",
+      "panel.status.waiting": "57dccc5db9b096172f80ed94d7ba1886dbd8ad7c582831c78f0a3e4ab095ceec",
+      "panel.status.failed": "031a8f0f659df890dfd53c92e45295b0f14c997185bae46e168831e403b273f7",
+      "panel.status.done": "11a6767d5674c7e45f7e00dc525762275b3a48491ad6045427d2609cc496c516"
     }
   }
 }

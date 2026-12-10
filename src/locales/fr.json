@@ -3970,5 +3970,14 @@
   "settings.updates.downloadOnly": "Cette copie de {app} ne se met pas à jour toute seule. Téléchargez les nouvelles versions sur le site web.",
   "settings.updates.checkFailed": "Impossible de rechercher les mises à jour. Réessayez, ou téléchargez la dernière version sur le site web.",
   "sidebar.update.downloadOnly": "Obtenir la dernière version",
-  "settings.ai.providersAdminOnly": "Seuls le propriétaire ou un administrateur peuvent gérer ici les fournisseurs d'IA. Demandez-leur, ou connectez-vous en tant qu'administrateur."
+  "settings.ai.providersAdminOnly": "Seuls le propriétaire ou un administrateur peuvent gérer ici les fournisseurs d'IA. Demandez-leur, ou connectez-vous en tant qu'administrateur.",
+  "settings.interfaceMode.title": "Affichage",
+  "settings.interfaceMode.simple": "Simple",
+  "settings.interfaceMode.advanced": "Avancé",
+  "settings.interfaceMode.panel": "Panneau",
+  "panel.threads.aria": "Fils de {name}",
+  "panel.status.running": "En cours",
+  "panel.status.waiting": "En attente de vous",
+  "panel.status.failed": "Échec",
+  "panel.status.done": "Terminé"
 }
