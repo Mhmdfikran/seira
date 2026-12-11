@@ -17,6 +17,12 @@ if (process.argv.some(entry => entry.startsWith("--seira-glance-visor="))) {
   const { BrowserWindow, ipcMain, screen } = await import("electron");
   // Electron 43: "ready" waits until the ESM entry, top-level await included, has run, so awaiting the host here never ends.
   void runGlanceVisorHost({ app, BrowserWindow, ipcMain, screen });
+} else if (process.argv.some(entry => entry.startsWith("--seira-bot-dock="))) {
+  // The pinned-bot dock on Wayland: the same X11 helper as Glance, with the dock window and its own channel.
+  const { runGlanceVisorHost } = await import("./glance-visor-host.mjs");
+  const { createBotDockWindow } = await import("./bot-dock.mjs");
+  const { BrowserWindow, ipcMain, screen } = await import("electron");
+  void runGlanceVisorHost({ app, BrowserWindow, ipcMain, screen, flag: "--seira-bot-dock", createVisor: createBotDockWindow, actChannel: "bot-dock:open", sizeChannel: "bot-dock:size" });
 } else if (process.argv.some(entry => entry.startsWith(`${OLD_KEY_READER}=`))) {
   runOldKeyReader({ app, safeStorage });
 } else {

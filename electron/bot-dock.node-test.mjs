@@ -32,7 +32,7 @@ test("the dock page builds nodes from text and allows only data pictures", () =>
   assert.doesNotMatch(html, /innerHTML/);
 });
 
-function harness({ isWayland = false } = {}) {
+function harness({ isWayland = false, x11Available = false, createHelperDock = null } = {}) {
   const handlers = new Map(), listeners = new Map(), windows = [], revealed = [];
   const ipcMain = { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => listeners.set(name, fn) };
   const screen = Object.assign(new EventEmitter(), { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1000, height: 800 } }), getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1000, height: 800 } }) });
@@ -56,7 +56,7 @@ function harness({ isWayland = false } = {}) {
   const pageFrame = { url: "http://127.0.0.1:5000/" };
   const page = Object.assign(new EventEmitter(), { mainFrame: pageFrame, isLoadingMainFrame: () => false, getURL: () => "http://127.0.0.1:5000/" });
   const mainWindow = Object.assign(new EventEmitter(), { webContents: page, isDestroyed: () => false, getBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }) });
-  const dock = installBotDock({ ipcMain, screen, BrowserWindow, nativeImage: {}, fetch: async () => ({ ok: false }), getMainWindow: () => mainWindow, revealChat: (target) => revealed.push(target), isWayland, preload: "preload.cjs" });
+  const dock = installBotDock({ ipcMain, screen, BrowserWindow, nativeImage: {}, fetch: async () => ({ ok: false }), getMainWindow: () => mainWindow, revealChat: (target) => revealed.push(target), isWayland, x11Available, createHelperDock });
   const fromPage = { sender: page, senderFrame: pageFrame };
   return { dock, handlers, listeners, windows, revealed, fromPage, page };
 }
@@ -100,4 +100,24 @@ test("a feed from another sender is ignored, and Wayland keeps the dock in the w
   assert.equal(await wayland.handlers.get("bot-dock:supported")(wayland.fromPage), false);
   wayland.listeners.get("bot-dock:feed")(wayland.fromPage, feed([bot("a")]));
   assert.equal(wayland.windows.length, 0);
+});
+
+test("on Wayland with an X11 display the dock runs in the helper, and only a pinned bot opens from it", async () => {
+  const sent = [];
+  let hooks = null;
+  const createHelperDock = (given) => { hooks = given; return { render: (view) => sent.push(["render", view]), hide: () => sent.push(["hide"]), close: () => sent.push(["close"]), visible: () => true }; };
+  const { handlers, listeners, windows, revealed, fromPage } = harness({ isWayland: true, x11Available: true, createHelperDock });
+  assert.equal(await handlers.get("bot-dock:supported")(fromPage), true);
+  listeners.get("bot-dock:feed")(fromPage, feed([bot("a", { working: true })]));
+  assert.equal(windows.length, 0);
+  assert.equal(sent[0][0], "render");
+  assert.deepEqual(sent[0][1].bots.map((entry) => [entry.id, entry.working, entry.picture]), [["a", true, null]]);
+  assert.equal(hooks.onAct("a"), true);
+  assert.equal(hooks.onAct("b"), false);
+  assert.equal(hooks.onAct({ botId: "a" }), false);
+  assert.deepEqual(revealed, [{ botId: "a" }]);
+  listeners.get("bot-dock:feed")(fromPage, { version: 1, on: false });
+  assert.deepEqual(sent.at(-1), ["hide"]);
+  hooks.onFail();
+  assert.equal(await handlers.get("bot-dock:supported")(fromPage), false);
 });

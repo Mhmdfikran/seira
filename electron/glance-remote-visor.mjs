@@ -7,9 +7,10 @@ export const REMOTE_KILL_GRACE_MS = 2_000;
 
 /**
  * The visor of the main process when Glance runs in a helper process (Linux Wayland with an X11 display).
+ * The pinned-bot dock uses it too, with its own `flag`.
  * It has the same shape as `createGlanceWindow`, and it asks `onAct` for every action the helper reports.
  */
-export function createRemoteVisor({ spawn, execPath, appArgs = [], switches = [], env = process.env, onAct, onFail, setTimer = setTimeout, clearTimer = clearTimeout, readyMs = REMOTE_READY_MS, folder, makeFolder = (path) => mkdirSync(path, { recursive: true, mode: 0o700 }) }) {
+export function createRemoteVisor({ spawn, execPath, appArgs = [], switches = [], env = process.env, onAct, onFail, setTimer = setTimeout, clearTimer = clearTimeout, readyMs = REMOTE_READY_MS, folder, flag = "--seira-glance-visor", makeFolder = (path) => mkdirSync(path, { recursive: true, mode: 0o700 }) }) {
   let child = null, ready = false, closed = false, failed = false, shown = false, pending = null, waitReady = null, buffer = "", topInset = null;
 
   const write = (message) => {
@@ -63,7 +64,7 @@ export function createRemoteVisor({ spawn, execPath, appArgs = [], switches = []
     try { makeFolder(folder); } catch { fail(); return; }
     let target;
     try {
-      target = spawn(execPath, [...appArgs, `--seira-glance-visor=${folder}`, "--ozone-platform=x11", ...switches], { stdio: ["pipe", "pipe", "ignore"], env: clean });
+      target = spawn(execPath, [...appArgs, `${flag}=${folder}`, "--ozone-platform=x11", ...switches], { stdio: ["pipe", "pipe", "ignore"], env: clean });
     } catch {
       fail();
       return;

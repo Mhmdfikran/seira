@@ -98,15 +98,105 @@ export function botDockPageHtml() {
 }
 
 /**
- * Takes the pinned bots the main window's page sends on `bot-dock:feed` and shows them above other apps.
- * `revealChat({ botId })`: raises the main window on that bot. On Wayland an app has no window position and no
- * always-on-top, so `bot-dock:supported` answers false there and the page keeps the dock inside its window.
+ * The dock window itself: frameless, transparent, never focused, above other apps. `display()`: where it goes.
+ * `render({ label, bots })` draws bots that already carry their `picture`; `hide()` closes it until the next render.
+ * The same window runs in the main process, or in the X11 helper on Wayland (`runGlanceVisorHost`).
  */
-export function installBotDock({ ipcMain, screen, BrowserWindow, nativeImage, fetch, getMainWindow, revealChat, platform = process.platform, isWayland = false, setTimer = setTimeout, preload = fileURLToPath(new URL("./bot-dock-preload.cjs", import.meta.url)) }) {
-  let win = null, loaded = false, feed = null, pageOrigin = null, tracking = null;
+export function createBotDockWindow({ BrowserWindow, screen, platform = process.platform, display = () => screen.getPrimaryDisplay(), setTimer = setTimeout, preload = fileURLToPath(new URL("./bot-dock-preload.cjs", import.meta.url)) }) {
+  let win = null, loaded = false, view = null, tracking = null;
+  const live = (target) => Boolean(target) && !target.isDestroyed();
+
+  function create() {
+    const target = new BrowserWindow({
+      ...(platform === "darwin" ? { type: "panel" } : {}),
+      ...dockBounds(display(), view.bots.length),
+      frame: false,
+      transparent: true,
+      backgroundColor: "#00000000",
+      focusable: false,
+      skipTaskbar: true,
+      hasShadow: false,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      show: false,
+      acceptFirstMouse: true,
+      hiddenInMissionControl: true,
+      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, preload },
+    });
+    target.excludedFromShownWindowsMenu = true;
+    target.setAlwaysOnTop(true, "screen-saver");
+    target.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+    target.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    target.webContents.on("will-navigate", (event) => event.preventDefault());
+    target.webContents.on("did-finish-load", () => { if (win === target) { loaded = true; paint(); } });
+    target.webContents.on("render-process-gone", () => { if (win === target) close(); });
+    target.on("closed", () => { if (win === target) { win = null; loaded = false; untrack(); } });
+    tracking = () => place();
+    for (const name of SCREEN_EVENTS) screen.on(name, tracking);
+    target.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(botDockPageHtml())}`).catch(() => {});
+    return target;
+  }
+
+  function place() {
+    if (live(win) && view) win.setBounds(dockBounds(display(), view.bots.length));
+  }
+
+  function paint() {
+    if (!live(win) || !loaded || !view) return;
+    place();
+    win.webContents.executeJavaScript(`render(${JSON.stringify(view)})`).catch(() => {});
+    if (!win.isVisible()) {
+      win.showInactive();
+      // Electron/X11: a window that is not mapped yet drops the always-on-top flag, so it is set again once it is.
+      const shown = win;
+      setTimer(() => { if (live(shown)) shown.setAlwaysOnTop(true, "screen-saver"); }, ON_TOP_AGAIN_MS);
+    }
+  }
+
+  function untrack() {
+    if (tracking) for (const name of SCREEN_EVENTS) screen.removeListener(name, tracking);
+    tracking = null;
+  }
+
+  function close() {
+    const target = win;
+    win = null; loaded = false; view = null;
+    untrack();
+    if (live(target)) target.destroy();
+  }
+
+  return {
+    render(next) {
+      if (!next || !Array.isArray(next.bots) || next.bots.length === 0) { close(); return; }
+      view = next;
+      if (!live(win)) { win = create(); loaded = false; }
+      paint();
+    },
+    place,
+    hide: close,
+    close,
+    setSize: () => false,
+    contents: () => (live(win) ? win.webContents : null),
+    visible: () => live(win) && win.isVisible(),
+  };
+}
+
+/**
+ * Takes the pinned bots the main window's page sends on `bot-dock:feed` and shows them above other apps.
+ * `revealChat({ botId })`: raises the main window on that bot. Wayland gives an app no window position and no
+ * always-on-top, so there the dock runs in the X11 helper that `createHelperDock(hooks)` starts, like Glance does.
+ * Without an X11 display, `bot-dock:supported` answers false and the page keeps the dock inside its window.
+ */
+export function installBotDock({ ipcMain, screen, BrowserWindow, nativeImage, fetch, getMainWindow, revealChat, platform = process.platform, isWayland = false, x11Available = false, createHelperDock = null, setTimer = setTimeout, createWindow = createBotDockWindow }) {
+  let dock = null, helper = false, helperFailed = false, feed = null, pageOrigin = null;
   const watched = new WeakSet(), avatars = new Map(), loading = new Set();
   const live = (target) => Boolean(target) && !target.isDestroyed();
   const page = () => { const main = getMainWindow(); return live(main) ? main : null; };
+  const helperUsable = () => isWayland && x11Available && Boolean(createHelperDock) && !helperFailed;
+  const supported = () => !isWayland || helperUsable();
 
   const fromMainFrame = (event) => {
     const contents = page()?.webContents, frame = event.senderFrame;
@@ -117,11 +207,20 @@ export function installBotDock({ ipcMain, screen, BrowserWindow, nativeImage, fe
     const contents = event.sender, origin = originOf(event.senderFrame.url);
     return origin && !contents.isLoadingMainFrame() && originOf(contents.getURL()) === origin ? origin : null;
   };
-  const fromDock = (event) => live(win) && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame;
+  const fromDock = (event) => {
+    const contents = !helper ? dock?.contents() : null;
+    return Boolean(contents && event.sender === contents && event.senderFrame === contents.mainFrame);
+  };
 
   function display() {
     const main = page();
     return main ? screen.getDisplayMatching(main.getBounds()) : screen.getPrimaryDisplay();
+  }
+
+  function open(botId) {
+    if (typeof botId !== "string" || !feed?.bots.some((bot) => bot.id === botId)) return false;
+    revealChat({ botId });
+    return true;
   }
 
   function avatarFor(url) {
@@ -148,89 +247,44 @@ export function installBotDock({ ipcMain, screen, BrowserWindow, nativeImage, fe
     return null;
   }
 
-  function create() {
-    const target = new BrowserWindow({
-      ...(platform === "darwin" ? { type: "panel" } : {}),
-      ...dockBounds(display(), feed.bots.length),
-      frame: false,
-      transparent: true,
-      backgroundColor: "#00000000",
-      focusable: false,
-      skipTaskbar: true,
-      hasShadow: false,
-      resizable: false,
-      movable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
-      show: false,
-      acceptFirstMouse: true,
-      hiddenInMissionControl: true,
-      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, preload },
-    });
-    target.excludedFromShownWindowsMenu = true;
-    target.setAlwaysOnTop(true, "screen-saver");
-    target.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
-    target.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    target.webContents.on("will-navigate", (event) => event.preventDefault());
-    target.webContents.on("did-finish-load", () => { if (win === target) { loaded = true; draw(); } });
-    target.webContents.on("render-process-gone", () => { if (win === target) close(); });
-    target.on("closed", () => { if (win === target) { win = null; loaded = false; untrack(); } });
-    tracking = () => place();
-    for (const name of SCREEN_EVENTS) screen.on(name, tracking);
-    target.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(botDockPageHtml())}`).catch(() => {});
-    return target;
-  }
-
-  function place() {
-    if (live(win) && feed) win.setBounds(dockBounds(display(), feed.bots.length));
+  function ensureDock() {
+    if (dock) return dock;
+    if (isWayland) {
+      helper = true;
+      dock = createHelperDock({
+        onAct: (botId) => open(botId),
+        onFail: () => { helperFailed = true; dock = null; helper = false; },
+      });
+    } else {
+      helper = false;
+      dock = createWindow({ BrowserWindow, screen, platform, display, setTimer });
+    }
+    return dock;
   }
 
   function draw() {
-    if (!feed?.on || feed.bots.length === 0) { close(); return; }
-    if (!live(win)) { win = create(); loaded = false; }
-    if (!loaded) return;
-    place();
-    const bots = feed.bots.map((bot) => ({ ...bot, picture: avatarFor(bot.avatarUrl) }));
-    win.webContents.executeJavaScript(`render(${JSON.stringify({ label: feed.label, bots })})`).catch(() => {});
-    if (!win.isVisible()) {
-      win.showInactive();
-      // Electron/X11: a window that is not mapped yet drops the always-on-top flag, so it is set again once it is.
-      const shown = win;
-      setTimer(() => { if (live(shown)) shown.setAlwaysOnTop(true, "screen-saver"); }, ON_TOP_AGAIN_MS);
-    }
-  }
-
-  function untrack() {
-    if (tracking) for (const name of SCREEN_EVENTS) screen.removeListener(name, tracking);
-    tracking = null;
-  }
-
-  function close() {
-    const target = win;
-    win = null; loaded = false;
-    untrack();
-    if (live(target)) target.destroy();
+    if (!feed?.on || feed.bots.length === 0) { dock?.hide(); return; }
+    if (!supported()) return;
+    ensureDock()?.render({ label: feed.label, bots: feed.bots.map((bot) => ({ ...bot, picture: avatarFor(bot.avatarUrl) })) });
   }
 
   function forget() {
     feed = null;
-    close();
+    dock?.hide();
   }
 
   function watch(contents) {
     if (watched.has(contents)) return;
     watched.add(contents);
     const main = page();
-    main?.on?.("move", place);
+    main?.on?.("move", () => dock?.place?.());
     main?.once?.("closed", forget);
     contents.on("did-start-navigation", (details) => { if (details?.isMainFrame && !details.isSameDocument) forget(); });
     contents.on("render-process-gone", forget);
   }
 
-  ipcMain.handle("bot-dock:supported", (event) => fromMainFrame(event) && !isWayland);
+  ipcMain.handle("bot-dock:supported", (event) => fromMainFrame(event) && supported());
   ipcMain.on("bot-dock:feed", (event, raw) => {
-    if (isWayland) return;
     const origin = askingOrigin(event);
     if (!origin) return;
     const clean = validDockFeed(raw);
@@ -240,14 +294,14 @@ export function installBotDock({ ipcMain, screen, BrowserWindow, nativeImage, fe
     feed = clean;
     draw();
   });
-  ipcMain.handle("bot-dock:open", (event, botId) => {
-    if (!fromDock(event) || typeof botId !== "string" || !feed?.bots.some((bot) => bot.id === botId)) return false;
-    revealChat({ botId });
-    return true;
-  });
+  ipcMain.handle("bot-dock:open", (event, botId) => fromDock(event) && open(botId));
 
   return {
-    visible: () => live(win) && win.isVisible(),
-    destroy: forget,
+    visible: () => dock?.visible() === true,
+    destroy() {
+      feed = null;
+      dock?.close();
+      dock = null;
+    },
   };
 }

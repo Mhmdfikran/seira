@@ -188,3 +188,20 @@ test("the helper grows to 380x160 and stays at y 43 after the inset line, in eit
   line({ t: "inset", top: 35 });
   assert.deepEqual(sets.at(-1), { x: 310, y: 43, width: 380, height: 160 });
 });
+
+test("the pinned-bot dock host reads its own flag and answers only on its own channel", async () => {
+  const handlers = {}, written = [];
+  const app = Object.assign(new EventEmitter(), { setPath() {}, whenReady: () => Promise.resolve(), quit() {} });
+  const frame = {}, contents = { mainFrame: frame };
+  const dock = { contents: () => contents, render() {}, hide() {}, close() {}, setSize: () => false };
+  await runGlanceVisorHost({
+    app, BrowserWindow: class {}, screen: new EventEmitter(), ipcMain: { handle: (c, f) => { handlers[c] = f; } },
+    input: new EventEmitter(), output: { write: (s) => written.push(JSON.parse(s)) }, createVisor: () => dock,
+    argv: ["--seira-bot-dock=/tmp-x/bot-dock-helper"], flag: "--seira-bot-dock", actChannel: "bot-dock:open", sizeChannel: "bot-dock:size",
+    setTimer: () => ({ unref() {} }), clearTimer: () => {},
+  });
+  assert.deepEqual(Object.keys(handlers).sort(), ["bot-dock:open", "bot-dock:size"]);
+  void handlers["bot-dock:open"]({ sender: contents, senderFrame: frame }, "a");
+  assert.deepEqual(written.map((m) => m.t), ["ready", "act"]);
+  assert.equal(written[1].act, "a");
+});

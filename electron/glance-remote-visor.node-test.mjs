@@ -185,3 +185,17 @@ test("an inset message is one JSON line, sent before the render that waits for r
   assert.deepEqual(w.child().written.at(-1), { t: "inset", top: 40 });
   assert.equal(w.child().written.length, 3);
 });
+
+test("the pinned-bot dock starts the same helper with its own flag", () => {
+  const calls = [];
+  const spawn = (execPath, args) => {
+    calls.push(args);
+    return Object.assign(new EventEmitter(), { stdin: { on() {}, write() {}, end() {} }, stdout: { setEncoding() {}, on() {} }, kill() {} });
+  };
+  const dock = createRemoteVisor({ spawn, execPath: "/app/seira", folder: "/data/bot-dock-helper", flag: "--seira-bot-dock", onAct: () => true, onFail: () => {}, setTimer: () => null, makeFolder: () => {} });
+  dock.render({ label: "Pinned bots", bots: [] });
+  assert.ok(calls[0].includes("--seira-bot-dock=/data/bot-dock-helper"));
+  assert.ok(calls[0].includes("--ozone-platform=x11"));
+  assert.ok(!calls[0].some((arg) => arg.startsWith("--seira-glance-visor")));
+  dock.close();
+});

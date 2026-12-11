@@ -10,11 +10,12 @@ export const HOST_LINE_LIMIT = 4 * 1024 * 1024;
  * Runs in the helper process that the main process starts with `--ozone-platform=x11`.
  * It reads one JSON command per line from `input` and writes one JSON event per line to `output`.
  * The main process chooses the settings folder that the flag names, and every helper start reuses it.
- * It opens no port and loads only the page of `createGlanceWindow`. Every check of an action stays in the main process.
+ * It opens no port and loads only the page of `createVisor`: Glance, or the pinned-bot dock with its own `flag` and channels.
+ * Every check of an action stays in the main process.
  */
-export function runGlanceVisorHost({ app, BrowserWindow, ipcMain, screen, input = process.stdin, output = process.stdout, argv = process.argv, createVisor = createGlanceWindow, setTimer = setTimeout, clearTimer = clearTimeout }) {
-  const flag = argv.find((entry) => entry.startsWith(`${VISOR_FLAG}=`));
-  const folder = flag ? flag.slice(VISOR_FLAG.length + 1) : "";
+export function runGlanceVisorHost({ app, BrowserWindow, ipcMain, screen, input = process.stdin, output = process.stdout, argv = process.argv, createVisor = createGlanceWindow, flag: visorFlag = VISOR_FLAG, actChannel = "glance-visor:act", sizeChannel = "glance-visor:size", setTimer = setTimeout, clearTimer = clearTimeout }) {
+  const flag = argv.find((entry) => entry.startsWith(`${visorFlag}=`));
+  const folder = flag ? flag.slice(visorFlag.length + 1) : "";
   if (!folder || !isAbsolute(folder)) {
     app.quit();
     return Promise.resolve();
@@ -30,7 +31,7 @@ export function runGlanceVisorHost({ app, BrowserWindow, ipcMain, screen, input 
     return Boolean(contents && event.sender === contents && event.senderFrame && event.senderFrame === contents.mainFrame);
   };
 
-  ipcMain.handle("glance-visor:act", (event, raw) => {
+  ipcMain.handle(actChannel, (event, raw) => {
     if (!fromVisor(event)) return false;
     const id = String(nextAct++);
     return new Promise((resolve) => {
@@ -40,7 +41,7 @@ export function runGlanceVisorHost({ app, BrowserWindow, ipcMain, screen, input 
       send({ t: "act", id, act: raw });
     });
   });
-  ipcMain.handle("glance-visor:size", (event, size) => fromVisor(event) && visor?.setSize(size) === true);
+  ipcMain.handle(sizeChannel, (event, size) => fromVisor(event) && visor?.setSize(size) === true);
 
   function handle(line) {
     if (line.length > HOST_LINE_LIMIT) return;
@@ -49,7 +50,7 @@ export function runGlanceVisorHost({ app, BrowserWindow, ipcMain, screen, input 
     if (!message || typeof message !== "object" || !visor) return;
     if (message.t === "render") visor.render(message.payload);
     else if (message.t === "hide") visor.hide();
-    else if (message.t === "inset") { if (Number.isInteger(message.top) && message.top >= 0 && message.top <= TOP_INSET_MAX) visor.setTopInset(message.top); }
+    else if (message.t === "inset") { if (visor.setTopInset && Number.isInteger(message.top) && message.top >= 0 && message.top <= TOP_INSET_MAX) visor.setTopInset(message.top); }
     else if (message.t === "acted" && typeof message.id === "string") {
       const found = waiting.get(message.id);
       if (!found) return;
