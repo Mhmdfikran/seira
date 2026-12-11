@@ -1589,6 +1589,10 @@ Then start with `serve --public-url https://your.domain` (or set
 the public address. `serve` checks the address answers as this server and
 says so on its Reach line. [`deploy/Caddyfile`](../deploy/Caddyfile)
 is the reference implementation.
+An `https://` public URL also counts as this server's own origin, so a
+forwarder that rewrites `Host` or leaves out `X-Forwarded-Proto` (a dev box's
+port URL, for example) does not turn every change into
+`forbidden: cross-origin request`.
 
 ## Opening a desktop from another device
 
