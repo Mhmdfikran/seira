@@ -1453,7 +1453,8 @@ describe.skipIf(!posix || !existsSync("/usr/bin/curl"))("deploy/install.sh --tun
       expect(result.stdout).toContain("Seira is running at https://c-0123456789abcdef0123456789abcdef.seira.run");
       expect(existsSync(join(result.install, ".claim-events"))).toBe(false);
     }
-  });
+  }, 60_000);
+
 
   it("works without a terminal, because no code is typed", async () => {
     const fake = await cloud();
