@@ -1410,7 +1410,8 @@ describe.skipIf(!posix || !existsSync("/usr/bin/curl"))("deploy/install.sh --tun
   };
   const ARGS = ["--tunnel", "--claim", CLAIM_TOKEN];
   const eventLines = (output: string) => output.split("\n").filter((line) => line.startsWith("::seira "));
-  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)]));
+  const files = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.name !== "bin").flatMap((entry) => (entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)]));
   const clouds: Array<{ kill(): boolean }> = [];
   afterEach(() => {
     for (const cloud of clouds.splice(0)) cloud.kill();
