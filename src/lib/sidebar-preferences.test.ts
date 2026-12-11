@@ -18,6 +18,8 @@ import {
   SIMPLE_SIDEBAR_WIDTH_KEY,
   clampSidebarWidth,
   loadBotDock,
+  loadBotDockPlace,
+  BOT_DOCK_PLACE_KEY,
   loadPinnedCircles,
   loadPinnedCircleOrder,
   loadGroupByDepartment,
@@ -30,6 +32,7 @@ import {
   loadSidebarToolsLayout,
   loadSidebarWidth,
   parseBotDock,
+  parseBotDockPlace,
   parsePinnedCircles,
   parseGroupByDepartment,
   parseUniversalPins,
@@ -225,6 +228,17 @@ describe("bot dock preference", () => {
     expect(loadBotDock(null)).toBe(false);
     expect(() => saveBotDock(true, { setItem: () => { throw new Error("blocked"); } })).not.toThrow();
     expect(() => saveBotDock(true, null)).not.toThrow();
+  });
+});
+
+describe("bot dock place", () => {
+  it("defaults to above other apps and reads only the window choice besides", () => {
+    expect(BOT_DOCK_PLACE_KEY).toBe("seira.botDockPlace");
+    expect(parseBotDockPlace(null)).toBe("screen");
+    expect(parseBotDockPlace("window")).toBe("window");
+    expect(parseBotDockPlace("elsewhere")).toBe("screen");
+    expect(loadBotDockPlace({ getItem: () => "window" })).toBe("window");
+    expect(loadBotDockPlace({ getItem: () => { throw new Error("blocked"); } })).toBe("screen");
   });
 });
 

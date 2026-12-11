@@ -20,12 +20,13 @@ import { setShowThreads, useShowThreadsChoice } from "@/lib/thread-preferences";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { InterfaceModePicker, interfaceModeTitle } from "./settings/InterfaceModePicker";
 import { SIMPLE_ONLY } from "@/lib/simple-only";
-import { setBotDock, setGroupByDepartment, setPinnedCircles, setUniversalPins, useBotDock, useGroupByDepartment, usePinnedCircles, useUniversalPins } from "@/lib/sidebar-preferences";
+import { setBotDock, setBotDockPlace, setGroupByDepartment, useBotDockPlace, setPinnedCircles, setUniversalPins, useBotDock, useGroupByDepartment, usePinnedCircles, useUniversalPins } from "@/lib/sidebar-preferences";
 import { setShowRunCard, useShowRunCard } from "@/lib/run-card-preferences";
 import { parseSendKey, SEND_KEYS, sendKeyLabel, setSendKey, useSendKey } from "@/lib/send-key";
 import { alternateSendLabel, parseFollowUpDefault, setFollowUpDefault, useFollowUpDefault } from "@/lib/follow-up";
 import { effectiveLanguage, setLanguageChoice, useLanguageChoice } from "@/lib/language-preference";
 import { Select } from "./Select";
+import { useBotDockAboveApps } from "./BotDock";
 
 export function UpdatesRow({ title = t("settings.updates.title") }: { title?: string }) {
   const s = useUpdaterState();
@@ -334,14 +335,30 @@ export function PinnedCirclesRow() {
 
 export function BotDockRow() {
   const enabled = useBotDock();
+  const place = useBotDockPlace();
+  const aboveApps = useBotDockAboveApps();
   return (
-    <SettingRow title={t("settings.botDock.title")} subtitle={t("settings.botDock.short")}>
-      <Switch
-        checked={enabled}
-        aria-label={t("settings.botDock.title")}
-        onClick={() => setBotDock(!enabled)}
-      />
-    </SettingRow>
+    <>
+      <SettingRow title={t("settings.botDock.title")} subtitle={t("settings.botDock.short")}>
+        <Switch
+          checked={enabled}
+          aria-label={t("settings.botDock.title")}
+          onClick={() => setBotDock(!enabled)}
+        />
+      </SettingRow>
+      {enabled && aboveApps && (
+        <SettingRow title={t("settings.botDock.place.title")} subtitle={t("settings.botDock.place.short")}>
+          <Select size="sm" className="w-full max-w-[240px]"
+            value={place}
+            aria-label={t("settings.botDock.place.title")}
+            onChange={(event) => setBotDockPlace(event.target.value === "window" ? "window" : "screen")}
+          >
+            <option value="screen">{t("settings.botDock.place.screen")}</option>
+            <option value="window">{t("settings.botDock.place.window")}</option>
+          </Select>
+        </SettingRow>
+      )}
+    </>
   );
 }
 

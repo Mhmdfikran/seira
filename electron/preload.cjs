@@ -91,7 +91,7 @@ function railKeepsItsSize() {
 if (typeof window !== "undefined") {
   for (const type of ["resize", "DOMContentLoaded"]) window.addEventListener(type, () => { leaveRailRoom(); railKeepsItsSize(); });
 }
-const REMOTE_SAFE = new Set(["platform", "app", "getCapabilities", "onCapabilitiesChanged", "applySkin", "setUnreadCount", "permStatus", "workspaces", "rail", "cloudAdd", "cloudPlan", "cloudSendPage", "placesTogether", "accountSheet", "desktopNotices", "desktopNotifications", "glance", "desktopAnalytics", "desktopLanguage", "updatesConsent", "windowControls", "onOpenAppSettings", "windowFrame", "textSize", "softwareRendering", "appUpdate", "openSignInPage", "openCleanSignInPage"]);
+const REMOTE_SAFE = new Set(["platform", "app", "getCapabilities", "onCapabilitiesChanged", "applySkin", "setUnreadCount", "permStatus", "workspaces", "rail", "cloudAdd", "cloudPlan", "cloudSendPage", "placesTogether", "accountSheet", "desktopNotices", "desktopNotifications", "glance", "botDock", "desktopAnalytics", "desktopLanguage", "updatesConsent", "windowControls", "onOpenAppSettings", "windowFrame", "textSize", "softwareRendering", "appUpdate", "openSignInPage", "openCleanSignInPage"]);
 /** My Cloud's own page once it is the person's home (main checks the sender again): it is this app's page then. */
 const HOME_PAGE = ["remoteOnly", "home", "onChatLink", "onPackageInstall", "exportDiagnostics", "openLogsFolder", "openAtLogin", "callActive"];
 function updaterOffered() {
@@ -856,6 +856,11 @@ const bridge = {
   // Glance, the visor at the top of the screen: the page tells main what its bots do and answers what the person picks there.
   // Whether Glance is on is this desktop's choice for every page of its window; a server's page changes it only from the
   // person's click.
+  // The pinned-bot dock above other apps: the page sends the pinned bots; main draws them at the screen edge.
+  botDock: {
+    supported: () => ipcRenderer.invoke("bot-dock:supported"),
+    feed: (feed) => { try { ipcRenderer.send("bot-dock:feed", feed); } catch {} },
+  },
   glance: {
     feed: (feed) => { try { ipcRenderer.send("glance:feed", feed); } catch {} },
     state: () => ipcRenderer.invoke("glance:state"),

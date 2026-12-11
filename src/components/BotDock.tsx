@@ -1,12 +1,12 @@
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "@/lib/cn";
-import { BOT_DOCK_WIDTH_CLASS, botDockBots } from "@/lib/bot-dock";
+import { BOT_DOCK_WIDTH_CLASS, botDockBots, botDockFeed } from "@/lib/bot-dock";
 import { botShowsUnread } from "@/lib/bot-unread";
 import { useViewerEmail, useWelcomingBot } from "@/lib/default-bot";
 import { t } from "@/lib/i18n";
-import { stateForBot } from "@/lib/mascot";
-import { usePinnedCircleOrder } from "@/lib/sidebar-preferences";
+import { SEIRA_COLORS, stateForBot } from "@/lib/mascot";
+import { useBotDockPlace, usePinnedCircleOrder } from "@/lib/sidebar-preferences";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { openBotRow, visibleMessages, type Bot } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -69,4 +69,44 @@ export function BotDock({ bots }: { bots: Bot[] }) {
       </ul>
     </aside>
   );
+}
+
+/** True where the desktop app can keep the dock above other apps. False in a browser, on Wayland, and on an older app. */
+export function useBotDockAboveApps(): boolean {
+  const bridge = typeof window === "undefined" ? undefined : window.ogb?.botDock;
+  const [supported, setSupported] = useState(false);
+  useEffect(() => {
+    if (!bridge) return;
+    let live = true;
+    bridge.supported().then((answer) => { if (live) setSupported(answer === true); }, () => {});
+    return () => { live = false; };
+  }, [bridge]);
+  return supported;
+}
+
+/** The dock goes above other apps when the app can do it and the person did not choose "In the window". */
+export function useBotDockFloats(): boolean {
+  return useBotDockAboveApps() && useBotDockPlace() === "screen";
+}
+
+export const BOT_DOCK_SEND_DELAY_MS = 250;
+
+/** Sends the pinned bots to the desktop app, which draws them at the screen edge; `enabled: false` takes the dock away. */
+export function useFloatingBotDock(bots: Bot[], enabled: boolean): void {
+  const bridge = typeof window === "undefined" ? undefined : window.ogb?.botDock;
+  const pinned = useBotDockBots(bots, enabled);
+  const pendingQueued = useStoreSelector((state) => state.pendingQueued);
+  const sent = useRef("");
+  const json = useMemo(() => {
+    if (!enabled) return JSON.stringify({ version: 1, on: false, label: "", bots: [] });
+    return JSON.stringify(botDockFeed(pinned.map((bot) => {
+      const { waiting, working } = sidebarBotStatus(bot, pendingQueued);
+      return { id: bot.id, name: bot.name, avatarUrl: bot.avatarUrl ?? null, color: SEIRA_COLORS[bot.color as keyof typeof SEIRA_COLORS] ?? null, working, waiting, unread: botShowsUnread(bot) };
+    }), { dock: t("botDock.aria"), waiting: t("sidebar.preview.waiting"), working: t("chat.activity.working"), unread: t("task.unread") }));
+  }, [enabled, pinned, pendingQueued]);
+  useEffect(() => {
+    if (!bridge || json === sent.current || (!enabled && !sent.current)) return;
+    const timer = setTimeout(() => { sent.current = json; bridge.feed(JSON.parse(json)); }, BOT_DOCK_SEND_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [bridge, json, enabled]);
 }

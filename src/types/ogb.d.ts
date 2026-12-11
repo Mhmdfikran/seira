@@ -159,6 +159,11 @@ const __APP_VERSION__: string;
       /** Desktop app only: the feed Glance shows, and the answers the person gives there. Resolve true only when an answer was sent.
        * `state`, `set` and `onChange`: whether Glance is on, this desktop's choice (Settings → Appearance, the View menu, the
        * tray); `set` from a server's page needs the person's click. Absent on an older app. */
+      /** Desktop app only: the pinned-bot dock above other apps. `supported` is false where the app cannot keep a window on top (Wayland). Absent on an older app. */
+      botDock?: {
+        supported(): Promise<boolean>;
+        feed(feed: import("../lib/bot-dock").BotDockFeed): void;
+      };
       glance?: {
         feed(feed: import("../../shared/glance").GlanceFeed): void;
         onAct(handler: (act: import("../../shared/glance").GlanceAct) => Promise<boolean>): () => void;

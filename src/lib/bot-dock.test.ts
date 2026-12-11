@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { botDockBots } from "./bot-dock";
+import { botDockBots, botDockFeed } from "./bot-dock";
 
 const none = { viewerEmail: null, welcoming: null, order: [] as string[] };
 const ids = (bots: Array<{ id: string }>) => bots.map((bot) => bot.id);
@@ -42,5 +42,29 @@ describe("botDockBots", () => {
     const bots = [{ id: "a", pinned: true }, { id: "b", pinned: true }];
     botDockBots(bots, { ...none, order: ["b", "a"] });
     expect(ids(bots)).toEqual(["a", "b"]);
+  });
+});
+
+describe("botDockFeed", () => {
+  const labels = { dock: "Pinned bots", waiting: "Waiting", working: "Working", unread: "Unread" };
+  const base = { avatarUrl: null, color: null, working: false, waiting: false, unread: false };
+
+  it("names each bot with its state for screen readers", () => {
+    const feed = botDockFeed([{ ...base, id: "a", name: "Rhea", working: true, unread: true }, { ...base, id: "b", name: "Milo", waiting: true, working: true }], labels);
+    expect(feed).toMatchObject({ version: 1, on: true, label: "Pinned bots" });
+    expect(feed.bots.map((bot) => bot.aria)).toEqual(["Rhea · Working · Unread", "Milo · Waiting"]);
+  });
+
+  it("sends only pictures from this server's attachments and plain colours", () => {
+    const [bot] = botDockFeed([{ ...base, id: "a", name: "Rhea", avatarUrl: "https://elsewhere.test/a.png", color: "red" }], labels).bots;
+    expect(bot.avatarUrl).toBeNull();
+    expect(bot.color).toBeNull();
+    const [kept] = botDockFeed([{ ...base, id: "a", name: "Rhea", avatarUrl: "/api/attachments/x1.webp", color: "#112233" }], labels).bots;
+    expect(kept).toMatchObject({ avatarUrl: "/api/attachments/x1.webp", color: "#112233" });
+  });
+
+  it("drops bots with an unsafe id and keeps at most twelve", () => {
+    const many = Array.from({ length: 14 }, (_, index) => ({ ...base, id: `b${index}`, name: `Bot ${index}` }));
+    expect(botDockFeed([{ ...base, id: "a/b", name: "X" }, ...many], labels).bots.map((bot) => bot.id)).toEqual(many.slice(0, 12).map((bot) => bot.id));
   });
 });

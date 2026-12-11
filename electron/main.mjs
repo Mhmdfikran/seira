@@ -35,7 +35,7 @@ import { createServerSupervisor } from "./server-supervisor.mjs";
 import { serverChildLaunch, setShareConnector } from "./server-child-launch.mjs";
 import { postToServer } from "./server-message.mjs";
 import { packageUrlFromCommandLine, packageUrlFromDeepLink } from "./package-link.mjs";
-import { chatLinkFrom, chatLinkFromCommandLine } from "./chat-link.mjs"; import { installPairLinks } from "./pair-link-main.mjs"; import { installDesktopNotifications } from "./desktop-notifications.mjs"; import { installGlance, isWaylandSession } from "./glance-main.mjs"; import { createRemoteVisor } from "./glance-remote-visor.mjs"; import { resolveTopInset } from "./glance-top-inset.mjs"; import { spawn } from "node:child_process";
+import { chatLinkFrom, chatLinkFromCommandLine } from "./chat-link.mjs"; import { installPairLinks } from "./pair-link-main.mjs"; import { installDesktopNotifications } from "./desktop-notifications.mjs"; import { installGlance, isWaylandSession } from "./glance-main.mjs"; import { installBotDock } from "./bot-dock.mjs"; import { createRemoteVisor } from "./glance-remote-visor.mjs"; import { resolveTopInset } from "./glance-top-inset.mjs"; import { spawn } from "node:child_process";
 import { createOrganizationEntry, isOrganizationDeepLink, takeOrganizationDeepLink, organizationRestartIntent, withOrganizationRestartIntent, withoutOrganizationRestartIntent } from "./organization-entry.mjs";
 import { windowBackground, windowChromeOptions } from "./window-chrome.mjs";
 import { createAllWindowsClosedQuit } from "./window-all-closed.mjs";
@@ -2609,6 +2609,7 @@ const announceAddedCloud = createAddedCloudNotice({ t: nativeT, Notification, fo
 glanceControl = installGlance({ ipcMain, screen, BrowserWindow, Tray, Menu, nativeImage, resolveInset: () => resolveTopInset({ platform: process.platform, env: process.env, display: screen.getPrimaryDisplay() }), fetch: (...args) => session.defaultSession.fetch(...args), getMainWindow: () => mainWindow, prefs: nativeText.prefs, t: nativeT, onHiddenChange: () => { refreshApplicationMenu(); desktopTray?.relabel(); }, onMinimizedChange: () => refreshApplicationMenu(), onPositionChange: refreshApplicationMenu,
   notify: ({ title, body }) => { if (Notification.isSupported()) new Notification({ title, body }).show(); }, trayHint: () => Boolean(desktopTray),
   revealChat: target => { revealForLink(); mainWindow?.webContents.send("desktop-notifications:open", target); }, isWayland: isWaylandSession({ platform: process.platform, env: process.env, switches: Object.fromEntries(["ozone-platform", "ozone-platform-hint"].map(name => [name, app.commandLine.getSwitchValue(name)])), }), x11Available: Boolean(process.env.DISPLAY), createHelperVisor: hooks => createRemoteVisor({ spawn, execPath: process.execPath, appArgs: process.defaultApp ? [app.getAppPath()] : [], switches: app.commandLine.hasSwitch("no-sandbox") ? ["--no-sandbox"] : [], env: process.env, folder: path.join(app.getPath("userData"), "glance-helper"), ...hooks }) });
+const botDock = installBotDock({ ipcMain, screen, BrowserWindow, nativeImage, fetch: (...args) => session.defaultSession.fetch(...args), getMainWindow: () => mainWindow, revealChat: target => { revealForLink(); mainWindow?.webContents.send("desktop-notifications:open", target); }, isWayland: isWaylandSession({ platform: process.platform, env: process.env, switches: Object.fromEntries(["ozone-platform", "ozone-platform-hint"].map(name => [name, app.commandLine.getSwitchValue(name)])) }) });
 // A place's colour (place-look.mjs): the Admin's for a Cloud, this app's for This computer and a server connected by
 // hand; changed on the place's own page or from the window's rail, whatever that server runs.
 installPlaceLook({ ipcMain, guard: workspaceOnly, place: () => savedPlace(environmentsState), session: () => ({ clouds: desktopRemoteAccess ? null : cloudAccount?.state().clouds ?? null, homeOrigin: myCloud() }),
@@ -3127,5 +3128,5 @@ function releaseDesktopDataDirLease() {
 
 // before-quit is too early (this app defers it); will-quit is Electron's last boundary, and the process hook covers app.exit().
 app.on("will-quit", releaseDesktopDataDirLease);
-app.on("will-quit", () => { desktopTray?.destroy(); void tailnetShare.stop(); });
+app.on("will-quit", () => { desktopTray?.destroy(); botDock.destroy(); void tailnetShare.stop(); });
 process.once("exit", releaseDesktopDataDirLease);

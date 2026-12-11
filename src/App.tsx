@@ -25,7 +25,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { ChatView } from "@/components/ChatView";
 import { GroupView } from "@/components/GroupView";
 import { ThreadListPane } from "@/components/ThreadListPane";
-import { BotDock, useBotDockBots } from "@/components/BotDock";
+import { BotDock, useBotDockBots, useBotDockFloats, useFloatingBotDock } from "@/components/BotDock";
 import { useBotDock } from "@/lib/sidebar-preferences";
 import { usePanelLayout } from "@/lib/panel-layout";
 import { ForkPanel } from "@/components/ForkPanel";
@@ -209,7 +209,9 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const welcomeOnScreen = cloudWelcomeVisible({ viewer, connected: state.connected, enginesKnown: state.instances.length > 0, onboarding: state.config?.onboarding }, welcome)
     && state.activeView === "chat" && !(!remoteClient && localVmWorkspaceBotId);
   const panelLayout = usePanelLayout();
-  const dockBots = useBotDockBots(sideLists.bots, useBotDock() && sidebarInline && !calendarFocus && !collapseSidebar && (!panelLayout || sidebarAndPanelFit));
+  const dockOn = useBotDock(), dockFloats = useBotDockFloats();
+  useFloatingBotDock(sideLists.bots, dockOn && dockFloats);
+  const dockBots = useBotDockBots(sideLists.bots, dockOn && !dockFloats && sidebarInline && !calendarFocus && !collapseSidebar && (!panelLayout || sidebarAndPanelFit));
   const firstRun = cloudFirstRun({ welcome: welcomeOnScreen, intent: cloudAsk, signIn: cloudSignIn || cloudJobWaiting });
   const team = state.config?.team ?? null;
   const invited = invitedToTeam(viewer);

@@ -71,7 +71,8 @@ where they belong instead of adding new places.
   default. Off, Seira records no new times and uses none of what it kept.
   Forget my rhythm still erases it.
   A seventh (2026-12-11): **Pinned bots on the right** in Settings → Appearance → Look.
-  It is off by default and is the only control of the right-hand strip of pinned bots.
+  It is off by default and is the only control of the right-hand dock of pinned bots. Its Position choice (above other
+  apps, the default where the app can keep a window on top, or in the window) shows only while the dock is on.
 - **Glance is the one place outside the window** (2026-11-23). It is a small
   visor at the top centre of the screen in the desktop app. On Linux Wayland
   the visor shows through a small X11 (XWayland) helper process, because a

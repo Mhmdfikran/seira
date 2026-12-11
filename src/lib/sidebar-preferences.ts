@@ -18,6 +18,7 @@ export const SIMPLE_SIDEBAR_SECTION_ORDER_KEY = "seira.sidebarSectionOrder.simpl
 export const PINNED_CIRCLES_KEY = "seira.pinnedCircles";
 export const UNIVERSAL_PINS_KEY = "seira.universalPins";
 export const BOT_DOCK_KEY = "seira.botDock";
+export const BOT_DOCK_PLACE_KEY = "seira.botDockPlace";
 export const GROUP_BY_DEPARTMENT_KEY = "seira.groupByDepartment";
 export const PINNED_CIRCLE_ORDER_KEY = "seira.pinnedCircleOrder.v1";
 
@@ -349,6 +350,53 @@ export function setBotDock(enabled: boolean): void {
 
 export function useBotDock(): boolean {
   return useSyncExternalStore(subscribeBotDock, loadBotDock, () => false);
+}
+
+/** Where the desktop app draws the dock: at the screen edge above other apps, or inside the window. */
+export type BotDockPlace = "screen" | "window";
+
+export function parseBotDockPlace(value: string | null): BotDockPlace {
+  return value === "window" ? "window" : "screen";
+}
+
+let sessionBotDockPlace: BotDockPlace | undefined;
+
+function onBotDockPlaceStorage(event: StorageEvent): void {
+  if (event.key !== BOT_DOCK_PLACE_KEY && event.key !== null) return;
+  sessionBotDockPlace = undefined;
+  notifyBotDock();
+}
+
+function subscribeBotDockPlace(listener: () => void): () => void {
+  const stop = subscribeBotDock(listener);
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("storage", onBotDockPlaceStorage);
+  return () => {
+    stop();
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("storage", onBotDockPlaceStorage);
+  };
+}
+
+export function loadBotDockPlace(storage?: Pick<Storage, "getItem"> | null): BotDockPlace {
+  if (storage === undefined && sessionBotDockPlace !== undefined) return sessionBotDockPlace;
+  try {
+    const target = storage === undefined ? (globalThis.localStorage ?? null) : storage;
+    return parseBotDockPlace(target?.getItem(BOT_DOCK_PLACE_KEY) ?? null);
+  } catch {
+    return "screen";
+  }
+}
+
+export function setBotDockPlace(place: BotDockPlace): void {
+  sessionBotDockPlace = place;
+  try {
+    globalThis.localStorage?.setItem(BOT_DOCK_PLACE_KEY, place);
+  } catch {
+  }
+  notifyBotDock();
+}
+
+export function useBotDockPlace(): BotDockPlace {
+  return useSyncExternalStore(subscribeBotDockPlace, loadBotDockPlace, () => "screen");
 }
 
 let sessionPinnedCircleOrder: string[] | undefined;

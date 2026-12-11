@@ -9,8 +9,10 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 const stored = new Map<string, string>();
 vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, String(value)),
   removeItem: (key: string) => void stored.delete(key) });
+let aboveApps = false;
+vi.stubGlobal("ogb", { botDock: { supported: () => Promise.resolve(aboveApps), feed: vi.fn() } });
 const { BotDockRow } = await import("./AppSettingsRows");
-const { BOT_DOCK_KEY, setBotDock } = await import("@/lib/sidebar-preferences");
+const { BOT_DOCK_KEY, BOT_DOCK_PLACE_KEY, setBotDock, setBotDockPlace } = await import("@/lib/sidebar-preferences");
 const { setLocale, t } = await import("@/lib/i18n");
 
 let host: HTMLDivElement;
@@ -21,7 +23,9 @@ beforeEach(() => {
   setLocale("en");
   stored.clear();
   setBotDock(false);
+  setBotDockPlace("screen");
   stored.clear();
+  aboveApps = false;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -48,5 +52,26 @@ describe("the pinned bots on the right setting", () => {
     flushSync(() => toggle().click());
     expect(toggle().getAttribute("aria-checked")).toBe("false");
     expect(stored.get(BOT_DOCK_KEY)).toBe("false");
+  });
+
+  it("offers above other apps or in the window once it is on, where the app can keep it on top", async () => {
+    flushSync(() => root.unmount());
+    aboveApps = true;
+    setBotDock(true);
+    root = createRoot(host);
+    flushSync(() => root.render(createElement(BotDockRow)));
+    await vi.waitFor(() => expect(host.querySelector("select")).not.toBeNull());
+    const select = host.querySelector("select")!;
+    expect(select.value).toBe("screen");
+    expect(select.getAttribute("aria-label")).toBe(t("settings.botDock.place.title"));
+    select.value = "window";
+    flushSync(() => select.dispatchEvent(new Event("change", { bubbles: true })));
+    expect(stored.get(BOT_DOCK_PLACE_KEY)).toBe("window");
+  });
+
+  it("shows no place choice in a browser or on Wayland", async () => {
+    flushSync(() => toggle().click());
+    await Promise.resolve();
+    expect(host.querySelector("select")).toBeNull();
   });
 });
