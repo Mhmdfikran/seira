@@ -1415,6 +1415,8 @@
   "settings.botDock.place.short": "Поверх других приложений держит панель у края экрана, пока Seira в фоне.",
   "settings.botDock.place.screen": "Поверх других приложений",
   "settings.botDock.place.window": "В окне",
+  "settings.botDock.autoHide.title": "Скрывать, пока указатель не коснётся края",
+  "settings.botDock.autoHide.short": "Док уезжает за край экрана. Подведите указатель к правому краю, чтобы вернуть его.",
   "botDock.aria": "Закреплённые боты",
   "settings.pinnedCircles.subtitle": "Показывать закреплённых ботов крупными аватарами, как в Grok Bot. Чем шире боковая панель, тем больше помещается в каждом ряду.",
   "settings.groupByDepartment.title": "Группировать ботов по отделам",

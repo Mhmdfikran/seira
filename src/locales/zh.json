@@ -1793,6 +1793,8 @@
   "settings.botDock.place.short": "选择“在其他应用上方”时，Seira 在后台时停靠栏仍会留在屏幕边缘。",
   "settings.botDock.place.screen": "在其他应用上方",
   "settings.botDock.place.window": "在窗口内",
+  "settings.botDock.autoHide.title": "指针到达边缘前隐藏",
+  "settings.botDock.autoHide.short": "停靠栏会滑出屏幕。将指针移到右侧边缘即可让它回来。",
   "botDock.aria": "固定的机器人",
   "settings.pinnedCircles.subtitle": "把置顶的机器人显示为大头像，就像 Grok Bot 一样。加宽侧栏可让每行容纳更多。",
   "settings.groupByDepartment.title": "按部门分组机器人",

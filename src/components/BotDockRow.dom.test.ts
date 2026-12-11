@@ -12,7 +12,7 @@ vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key) ?? nul
 let aboveApps = false;
 vi.stubGlobal("ogb", { botDock: { supported: () => Promise.resolve(aboveApps), feed: vi.fn() } });
 const { BotDockRow } = await import("./AppSettingsRows");
-const { BOT_DOCK_KEY, BOT_DOCK_PLACE_KEY, setBotDock, setBotDockPlace } = await import("@/lib/sidebar-preferences");
+const { BOT_DOCK_AUTO_HIDE_KEY, BOT_DOCK_KEY, BOT_DOCK_PLACE_KEY, setBotDock, setBotDockPlace } = await import("@/lib/sidebar-preferences");
 const { setLocale, t } = await import("@/lib/i18n");
 
 let host: HTMLDivElement;
@@ -64,9 +64,14 @@ describe("the pinned bots on the right setting", () => {
     const select = host.querySelector("select")!;
     expect(select.value).toBe("screen");
     expect(select.getAttribute("aria-label")).toBe(t("settings.botDock.place.title"));
+    const hide = () => host.querySelector<HTMLElement>(`[aria-label="${t("settings.botDock.autoHide.title")}"]`);
+    expect(hide()?.getAttribute("aria-checked")).toBe("false");
+    flushSync(() => hide()!.click());
+    expect(stored.get(BOT_DOCK_AUTO_HIDE_KEY)).toBe("1");
     select.value = "window";
     flushSync(() => select.dispatchEvent(new Event("change", { bubbles: true })));
     expect(stored.get(BOT_DOCK_PLACE_KEY)).toBe("window");
+    expect(hide()).toBeNull();
   });
 
   it("shows no place choice in a browser or on Wayland", async () => {

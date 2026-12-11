@@ -6,7 +6,7 @@ import { botShowsUnread } from "@/lib/bot-unread";
 import { useViewerEmail, useWelcomingBot } from "@/lib/default-bot";
 import { t } from "@/lib/i18n";
 import { SEIRA_COLORS, stateForBot } from "@/lib/mascot";
-import { useBotDockPlace, usePinnedCircleOrder } from "@/lib/sidebar-preferences";
+import { useBotDockAutoHide, useBotDockPlace, usePinnedCircleOrder } from "@/lib/sidebar-preferences";
 import { randomUuid } from "@/lib/random-uuid";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { openBotRow, visibleMessages, type Bot } from "@/state/store";
@@ -97,6 +97,7 @@ export function useFloatingBotDock(bots: Bot[], enabled: boolean): void {
   const bridge = typeof window === "undefined" ? undefined : window.ogb?.botDock;
   const pinned = useBotDockBots(bots, enabled);
   const pendingQueued = useStoreSelector((state) => state.pendingQueued);
+  const autoHide = useBotDockAutoHide();
   const sent = useRef("");
   const json = useMemo(() => {
     if (!enabled) return JSON.stringify({ version: 1, on: false, label: "", bots: [] });
@@ -107,8 +108,8 @@ export function useFloatingBotDock(bots: Bot[], enabled: boolean): void {
         placeholder: t("composer.placeholder.bot", { name: bot.name }), recent: botDockRecent(visibleMessages({ messages: bot.messages ?? [], activeLeafId: bot.activeLeafId })),
       };
     }), { dock: t("botDock.aria"), waiting: t("sidebar.preview.waiting"), working: t("chat.activity.working"), unread: t("task.unread") },
-    { open: t("glance.openChat"), close: t("common.close"), send: t("chat.send"), empty: t("sidebar.preview.noMessages") }));
-  }, [enabled, pinned, pendingQueued]);
+    { open: t("glance.openChat"), close: t("common.close"), send: t("chat.send"), empty: t("sidebar.preview.noMessages") }, autoHide));
+  }, [enabled, pinned, pendingQueued, autoHide]);
   useEffect(() => {
     if (!bridge || json === sent.current || (!enabled && !sent.current)) return;
     const timer = setTimeout(() => { sent.current = json; bridge.feed(JSON.parse(json)); }, BOT_DOCK_SEND_DELAY_MS);

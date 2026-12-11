@@ -20,7 +20,7 @@ import { setShowThreads, useShowThreadsChoice } from "@/lib/thread-preferences";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { InterfaceModePicker, interfaceModeTitle } from "./settings/InterfaceModePicker";
 import { SIMPLE_ONLY } from "@/lib/simple-only";
-import { setBotDock, setBotDockPlace, setGroupByDepartment, useBotDockPlace, setPinnedCircles, setUniversalPins, useBotDock, useGroupByDepartment, usePinnedCircles, useUniversalPins } from "@/lib/sidebar-preferences";
+import { setBotDock, setBotDockAutoHide, setBotDockPlace, useBotDockAutoHide, setGroupByDepartment, useBotDockPlace, setPinnedCircles, setUniversalPins, useBotDock, useGroupByDepartment, usePinnedCircles, useUniversalPins } from "@/lib/sidebar-preferences";
 import { setShowRunCard, useShowRunCard } from "@/lib/run-card-preferences";
 import { parseSendKey, SEND_KEYS, sendKeyLabel, setSendKey, useSendKey } from "@/lib/send-key";
 import { alternateSendLabel, parseFollowUpDefault, setFollowUpDefault, useFollowUpDefault } from "@/lib/follow-up";
@@ -336,6 +336,7 @@ export function PinnedCirclesRow() {
 export function BotDockRow() {
   const enabled = useBotDock();
   const place = useBotDockPlace();
+  const autoHide = useBotDockAutoHide();
   const aboveApps = useBotDockAboveApps();
   return (
     <>
@@ -356,6 +357,15 @@ export function BotDockRow() {
             <option value="screen">{t("settings.botDock.place.screen")}</option>
             <option value="window">{t("settings.botDock.place.window")}</option>
           </Select>
+        </SettingRow>
+      )}
+      {enabled && aboveApps && place === "screen" && (
+        <SettingRow title={t("settings.botDock.autoHide.title")} subtitle={t("settings.botDock.autoHide.short")}>
+          <Switch
+            checked={autoHide}
+            aria-label={t("settings.botDock.autoHide.title")}
+            onClick={() => setBotDockAutoHide(!autoHide)}
+          />
         </SettingRow>
       )}
     </>

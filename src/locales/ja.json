@@ -1561,6 +1561,8 @@
   "settings.botDock.place.short": "「ほかのアプリの上」にすると、Seira が背面にあってもドックが画面の端に残ります。",
   "settings.botDock.place.screen": "ほかのアプリの上",
   "settings.botDock.place.window": "ウィンドウ内",
+  "settings.botDock.autoHide.title": "ポインターが端に来るまで隠す",
+  "settings.botDock.autoHide.short": "ドックは画面の外へ隠れます。右端にポインターを移動すると戻ります。",
   "botDock.aria": "固定したボット",
   "settings.pinnedCircles.subtitle": "固定したボットを Grok Bot のような大きなアバターで表示します。サイドバーを広げると、1 行に多く表示できます。",
   "settings.groupByDepartment.title": "ボットを部署ごとにまとめる",

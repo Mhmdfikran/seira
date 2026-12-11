@@ -980,6 +980,8 @@
   "settings.botDock.place.short": "Trên các ứng dụng khác giữ thanh dock ở cạnh màn hình khi Seira chạy nền.",
   "settings.botDock.place.screen": "Trên các ứng dụng khác",
   "settings.botDock.place.window": "Trong cửa sổ",
+  "settings.botDock.autoHide.title": "Ẩn cho đến khi con trỏ chạm cạnh màn hình",
+  "settings.botDock.autoHide.short": "Dock trượt ra khỏi màn hình. Di con trỏ tới cạnh phải để hiện lại.",
   "botDock.aria": "Bot đã ghim",
   "settings.pinnedCircles.subtitle": "Hiển thị các bot đã ghim dưới dạng ảnh đại diện lớn, như Grok Bot. Mở rộng thanh bên sẽ chứa được nhiều bot hơn trên mỗi hàng.",
   "settings.groupByDepartment.title": "Nhóm bot theo phòng ban",

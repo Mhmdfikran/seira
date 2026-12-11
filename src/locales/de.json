@@ -3993,6 +3993,8 @@
   "settings.botDock.place.short": "Über anderen Apps hält das Dock am Bildschirmrand, während Seira im Hintergrund ist.",
   "settings.botDock.place.screen": "Über anderen Apps",
   "settings.botDock.place.window": "Im Fenster",
+  "settings.botDock.autoHide.title": "Ausblenden, bis der Zeiger den Rand erreicht",
+  "settings.botDock.autoHide.short": "Das Dock gleitet aus dem Bildschirm. Bewege den Zeiger an den rechten Rand, um es zurückzuholen.",
   "botDock.aria": "Angeheftete Bots",
   "settings.profile.awayEmails": "Mail an mich, wenn ich weg bin",
   "settings.recovery.title": "Automatische Wiederherstellung",

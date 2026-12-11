@@ -19,6 +19,7 @@ export const PINNED_CIRCLES_KEY = "seira.pinnedCircles";
 export const UNIVERSAL_PINS_KEY = "seira.universalPins";
 export const BOT_DOCK_KEY = "seira.botDock";
 export const BOT_DOCK_PLACE_KEY = "seira.botDockPlace";
+export const BOT_DOCK_AUTO_HIDE_KEY = "seira.botDockAutoHide";
 export const GROUP_BY_DEPARTMENT_KEY = "seira.groupByDepartment";
 export const PINNED_CIRCLE_ORDER_KEY = "seira.pinnedCircleOrder.v1";
 
@@ -397,6 +398,47 @@ export function setBotDockPlace(place: BotDockPlace): void {
 
 export function useBotDockPlace(): BotDockPlace {
   return useSyncExternalStore(subscribeBotDockPlace, loadBotDockPlace, () => "screen");
+}
+
+/** Above other apps only: the dock slides off the screen edge until the pointer reaches that edge. Off by default. */
+let sessionBotDockAutoHide: boolean | undefined;
+
+function onBotDockAutoHideStorage(event: StorageEvent): void {
+  if (event.key !== BOT_DOCK_AUTO_HIDE_KEY && event.key !== null) return;
+  sessionBotDockAutoHide = undefined;
+  notifyBotDock();
+}
+
+function subscribeBotDockAutoHide(listener: () => void): () => void {
+  const stop = subscribeBotDock(listener);
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("storage", onBotDockAutoHideStorage);
+  return () => {
+    stop();
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("storage", onBotDockAutoHideStorage);
+  };
+}
+
+export function loadBotDockAutoHide(storage?: Pick<Storage, "getItem"> | null): boolean {
+  if (storage === undefined && sessionBotDockAutoHide !== undefined) return sessionBotDockAutoHide;
+  try {
+    const target = storage === undefined ? (globalThis.localStorage ?? null) : storage;
+    return target?.getItem(BOT_DOCK_AUTO_HIDE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setBotDockAutoHide(on: boolean): void {
+  sessionBotDockAutoHide = on;
+  try {
+    globalThis.localStorage?.setItem(BOT_DOCK_AUTO_HIDE_KEY, on ? "1" : "0");
+  } catch {
+  }
+  notifyBotDock();
+}
+
+export function useBotDockAutoHide(): boolean {
+  return useSyncExternalStore(subscribeBotDockAutoHide, loadBotDockAutoHide, () => false);
 }
 
 let sessionPinnedCircleOrder: string[] | undefined;

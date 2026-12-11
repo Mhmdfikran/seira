@@ -4066,6 +4066,8 @@
   "settings.botDock.place.short": "Поверх інших застосунків тримає панель біля краю екрана, коли Seira у фоні.",
   "settings.botDock.place.screen": "Поверх інших застосунків",
   "settings.botDock.place.window": "У вікні",
+  "settings.botDock.autoHide.title": "Ховати, доки вказівник не торкнеться краю",
+  "settings.botDock.autoHide.short": "Док ховається за край екрана. Підведіть вказівник до правого краю, щоб повернути його.",
   "botDock.aria": "Закріплені боти",
   "settings.profile.awayEmails": "Писати мені, коли мене немає",
   "settings.recovery.title": "Автоматичне відновлення",

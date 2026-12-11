@@ -46,6 +46,8 @@ export interface BotDockFeed {
   label: string;
   bots: BotDockFeedBot[];
   chat?: BotDockChatLabels;
+  /** The dock slides off the screen edge until the pointer reaches it. */
+  autoHide?: boolean;
 }
 
 /** A send typed in the mini chat, which main passes back to the page. */
@@ -84,12 +86,13 @@ export function botDockSendFor(value: unknown, pinned: readonly string[]): BotDo
   return clean && clean.length <= BOT_DOCK_SEND_MAX ? { botId, text: clean } : null;
 }
 
-export function botDockFeed(bots: readonly Omit<BotDockFeedBot, "aria">[], labels: { dock: string; waiting: string; working: string; unread: string }, chat?: BotDockChatLabels): BotDockFeed {
+export function botDockFeed(bots: readonly Omit<BotDockFeedBot, "aria">[], labels: { dock: string; waiting: string; working: string; unread: string }, chat?: BotDockChatLabels, autoHide = false): BotDockFeed {
   return {
     version: 1,
     on: true,
     label: labels.dock,
     ...(chat ? { chat } : {}),
+    ...(autoHide ? { autoHide: true } : {}),
     bots: bots.filter((bot) => ID.test(bot.id) && bot.name.trim()).slice(0, BOT_DOCK_FEED_LIMIT).map((bot) => ({
       id: bot.id,
       name: clip(bot.name.trim(), 80),

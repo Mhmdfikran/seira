@@ -19,6 +19,8 @@ import {
   clampSidebarWidth,
   loadBotDock,
   loadBotDockPlace,
+  loadBotDockAutoHide,
+  BOT_DOCK_AUTO_HIDE_KEY,
   BOT_DOCK_PLACE_KEY,
   loadPinnedCircles,
   loadPinnedCircleOrder,
@@ -239,6 +241,13 @@ describe("bot dock place", () => {
     expect(parseBotDockPlace("elsewhere")).toBe("screen");
     expect(loadBotDockPlace({ getItem: () => "window" })).toBe("window");
     expect(loadBotDockPlace({ getItem: () => { throw new Error("blocked"); } })).toBe("screen");
+  });
+
+  it("keeps auto-hide off unless it was turned on", () => {
+    expect(BOT_DOCK_AUTO_HIDE_KEY).toBe("seira.botDockAutoHide");
+    expect(loadBotDockAutoHide({ getItem: () => null })).toBe(false);
+    expect(loadBotDockAutoHide({ getItem: () => "1" })).toBe(true);
+    expect(loadBotDockAutoHide({ getItem: () => { throw new Error("blocked"); } })).toBe(false);
   });
 });
 

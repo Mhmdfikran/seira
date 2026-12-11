@@ -1387,6 +1387,8 @@
   "settings.botDock.place.short": "Sopra le altre app tiene il dock sul bordo dello schermo mentre Seira è in background.",
   "settings.botDock.place.screen": "Sopra le altre app",
   "settings.botDock.place.window": "Nella finestra",
+  "settings.botDock.autoHide.title": "Nascondi finché il puntatore non raggiunge il bordo",
+  "settings.botDock.autoHide.short": "Il dock scorre fuori dallo schermo. Porta il puntatore sul bordo destro per farlo tornare.",
   "botDock.aria": "Bot fissati",
   "settings.pinnedCircles.subtitle": "Mostra i bot fissati come avatar grandi, come Grok Bot. Allargando la barra laterale ne entrano di più in ogni riga.",
   "settings.groupByDepartment.title": "Raggruppa i bot per reparto",

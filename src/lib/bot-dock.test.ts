@@ -74,6 +74,8 @@ describe("botDockFeed", () => {
     const feed = botDockFeed([{ ...base, id: "a", name: "Rhea", recent: [{ role: "bot", text: "hi" }] }], labels, chat);
     expect(feed.chat).toEqual(chat);
     expect(feed.bots[0]).toMatchObject({ placeholder: "Rhea", recent: [{ role: "bot", text: "hi" }] });
+    expect(feed).not.toHaveProperty("autoHide");
+    expect(botDockFeed([{ ...base, id: "a", name: "Rhea" }], labels, chat, true).autoHide).toBe(true);
   });
 });
 

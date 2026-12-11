@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
-import { BOT_DOCK, botDockPageHtml, dockBounds, installBotDock, validDockFeed } from "./bot-dock.mjs";
+import { BOT_DOCK, botDockPageHtml, dockBounds, dockHeight, installBotDock, validDockFeed } from "./bot-dock.mjs";
 
 const bot = (id, extra = {}) => ({ id, name: `Bot ${id}`, aria: `Bot ${id}`, avatarUrl: null, color: null, working: false, waiting: false, unread: false, ...extra });
 const feed = (bots, extra = {}) => ({ version: 1, on: true, label: "Pinned bots", bots, ...extra });
@@ -24,9 +24,12 @@ test("validDockFeed drops a feed with any bad field", () => {
 
 test("dockBounds sits flush with the right edge and centres its bots", () => {
   const display = { workArea: { x: 0, y: 30, width: 1920, height: 1050 } };
-  assert.deepEqual(dockBounds(display, 3), { x: 1920 - BOT_DOCK.width, y: 30 + Math.round((1050 - 160) / 2), width: BOT_DOCK.width, height: 160 });
+  const tall = dockHeight(3);
+  assert.equal(tall, 2 * BOT_DOCK.item + 2 * (BOT_DOCK.end + BOT_DOCK.flare));
+  assert.deepEqual(dockBounds(display, 3), { x: 1920 - BOT_DOCK.width, y: 30 + Math.round((1050 - tall) / 2), width: BOT_DOCK.width, height: tall });
+  assert.deepEqual(dockBounds(display, 3, "strip"), { x: 1920 - BOT_DOCK.strip, y: 30 + Math.round((1050 - tall) / 2), width: BOT_DOCK.strip, height: tall });
   assert.equal(dockBounds({ workArea: { x: 0, y: 0, width: 800, height: 100 } }, 12).height, 100);
-  const open = dockBounds(display, 3, true), width = BOT_DOCK.width + BOT_DOCK.gap + BOT_DOCK.panel;
+  const open = dockBounds(display, 3, "chat"), width = BOT_DOCK.width + BOT_DOCK.gap + BOT_DOCK.panel;
   assert.deepEqual(open, { x: 1920 - width, y: 30 + Math.round((1050 - BOT_DOCK.panelHeight) / 2), width, height: BOT_DOCK.panelHeight });
 });
 
@@ -79,7 +82,7 @@ test("a feed from the main window shows the dock above other apps, and a click o
   assert.deepEqual(win.onTop, [true, "screen-saver"]);
   assert.equal(win.options.focusable, false);
   assert.equal(win.visible, true);
-  assert.equal(win.bounds.height, BOT_DOCK.pad * 2 + 2 * BOT_DOCK.item);
+  assert.equal(win.bounds.height, dockHeight(2));
   const fromDock = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
   assert.equal(await handlers.get("bot-dock:act")(fromDock, { kind: "toggle", botId: "b" }), true);
   assert.equal(await handlers.get("bot-dock:act")(fromDock, { kind: "toggle", botId: "zzz" }), false);
@@ -158,4 +161,24 @@ test("on Wayland with an X11 display the dock runs in the helper, and only a pin
   assert.deepEqual(sent.at(-1), ["hide"]);
   hooks.onFail();
   assert.equal(await handlers.get("bot-dock:supported")(fromPage), false);
+});
+
+test("with auto-hide the dock waits at the edge, shows when the pointer arrives, and hides a moment after it leaves", async () => {
+  const { listeners, handlers, windows, fromPage } = harness();
+  listeners.get("bot-dock:feed")(fromPage, feed([bot("a"), bot("b")], { chat: labels, autoHide: true }));
+  await settle();
+  const [win] = windows, fromDock = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+  const act = (action) => handlers.get("bot-dock:act")(fromDock, action);
+  assert.equal(win.bounds.width, BOT_DOCK.strip);
+  assert.equal(await act({ kind: "reveal" }), true);
+  assert.equal(win.bounds.width, BOT_DOCK.width);
+  assert.equal(await act({ kind: "leave" }), true);
+  await new Promise((resolve) => setTimeout(resolve, BOT_DOCK.hideMs + 50));
+  assert.equal(win.bounds.width, BOT_DOCK.strip);
+  await act({ kind: "reveal" });
+  await act({ kind: "toggle", botId: "a" });
+  await act({ kind: "leave" });
+  await new Promise((resolve) => setTimeout(resolve, BOT_DOCK.hideMs + 50));
+  assert.equal(win.bounds.width, BOT_DOCK.width + BOT_DOCK.gap + BOT_DOCK.panel);
+  assert.equal(validDockFeed(feed([bot("a")], { autoHide: "yes" })), null);
 });

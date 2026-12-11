@@ -1410,6 +1410,8 @@
   "settings.botDock.place.short": "Nad innymi aplikacjami trzyma dok przy krawędzi ekranu, gdy Seira działa w tle.",
   "settings.botDock.place.screen": "Nad innymi aplikacjami",
   "settings.botDock.place.window": "W oknie",
+  "settings.botDock.autoHide.title": "Ukryj, dopóki wskaźnik nie dotknie krawędzi",
+  "settings.botDock.autoHide.short": "Dok chowa się poza ekran. Przesuń wskaźnik do prawej krawędzi, aby go przywrócić.",
   "botDock.aria": "Przypięte boty",
   "settings.pinnedCircles.subtitle": "Pokazuj przypięte boty jako duże awatary, jak Grok Bot. Szerszy panel boczny mieści więcej w każdym wierszu.",
   "settings.groupByDepartment.title": "Grupuj boty według działów",

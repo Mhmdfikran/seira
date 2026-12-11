@@ -980,6 +980,8 @@
   "settings.botDock.place.short": "Diğer uygulamaların üstünde seçeneği, Seira arka plandayken dock'u ekran kenarında tutar.",
   "settings.botDock.place.screen": "Diğer uygulamaların üstünde",
   "settings.botDock.place.window": "Pencerenin içinde",
+  "settings.botDock.autoHide.title": "İşaretçi kenara gelene kadar gizle",
+  "settings.botDock.autoHide.short": "Dock ekranın dışına kayar. Geri getirmek için işaretçiyi sağ kenara götürün.",
   "botDock.aria": "Sabitlenen botlar",
   "settings.pinnedCircles.subtitle": "Sabitlenmiş botları Grok Bot gibi büyük avatarlar olarak gösterin. Kenar çubuğunu genişletmek her satıra daha fazla sığdırır.",
   "settings.groupByDepartment.title": "Botları departmana göre grupla",

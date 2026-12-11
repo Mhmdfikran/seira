@@ -3636,6 +3636,8 @@
   "settings.botDock.place.short": "दूसरे ऐप के ऊपर चुनने पर Seira पीछे होने पर भी डॉक स्क्रीन के किनारे पर रहता है।",
   "settings.botDock.place.screen": "दूसरे ऐप के ऊपर",
   "settings.botDock.place.window": "विंडो के अंदर",
+  "settings.botDock.autoHide.title": "पॉइंटर किनारे तक पहुँचने तक छिपाएँ",
+  "settings.botDock.autoHide.short": "डॉक स्क्रीन से बाहर खिसक जाता है। उसे वापस लाने के लिए पॉइंटर को दाएँ किनारे पर ले जाएँ।",
   "botDock.aria": "पिन किए गए बॉट",
   "settings.profile.awayEmails": "जब मैं दूर रहूँ तो मुझे ईमेल करें",
   "settings.recovery.title": "स्वचालित रिकवरी",

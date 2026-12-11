@@ -75,6 +75,9 @@ where they belong instead of adding new places.
   apps, the default where the app can keep a window on top, or in the window) shows only while the dock is on.
   Above other apps, a click opens a mini chat beside the dock with the last five text messages and a message box;
   "Open chat" raises the main window on that bot.
+  The dock and the open chat are drawn as one dark shape: the dock leaves the screen edge along a curve at each end,
+  and a neck with round ends joins it to the panel at the open bot. "Hide until the pointer reaches the edge" (off by
+  default) leaves only a thin handle at the edge until the pointer reaches it.
 - **Glance is the one place outside the window** (2026-11-23). It is a small
   visor at the top centre of the screen in the desktop app. On Linux Wayland
   the visor shows through a small X11 (XWayland) helper process, because a

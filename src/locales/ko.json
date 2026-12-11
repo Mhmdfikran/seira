@@ -1478,6 +1478,8 @@
   "settings.botDock.place.short": "다른 앱 위에 두면 Seira가 뒤에 있어도 독이 화면 가장자리에 남아요.",
   "settings.botDock.place.screen": "다른 앱 위",
   "settings.botDock.place.window": "창 안",
+  "settings.botDock.autoHide.title": "포인터가 가장자리에 닿을 때까지 숨기기",
+  "settings.botDock.autoHide.short": "독이 화면 밖으로 밀려납니다. 다시 표시하려면 포인터를 오른쪽 가장자리로 옮기세요.",
   "botDock.aria": "고정된 봇",
   "settings.pinnedCircles.subtitle": "고정된 봇을 Grok Bot처럼 큰 아바타로 보여 줘요. 사이드바를 넓히면 한 줄에 더 많이 들어가요.",
   "settings.groupByDepartment.title": "봇을 부서별로 묶기",

@@ -12139,6 +12139,8 @@
   "settings.botDock.place.short": "Above other apps keeps the dock at the screen edge while Seira is in the background.",
   "settings.botDock.place.screen": "Above other apps",
   "settings.botDock.place.window": "In the window",
+  "settings.botDock.autoHide.title": "Hide until the pointer reaches the edge",
+  "settings.botDock.autoHide.short": "The dock slides off the screen. Move the pointer to the right edge to bring it back.",
   "botDock.aria": "Pinned bots",
   "settings.toolCalls.short": "Show each tool a bot runs in the chat. Errors always show.",
   "webPanels.settings.short": "Keep a few web pages, like a local dashboard, one click away in the sidebar.",

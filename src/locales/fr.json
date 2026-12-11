@@ -3756,6 +3756,8 @@
   "settings.botDock.place.short": "Au-dessus des autres apps garde le dock au bord de l’écran quand Seira est en arrière-plan.",
   "settings.botDock.place.screen": "Au-dessus des autres apps",
   "settings.botDock.place.window": "Dans la fenêtre",
+  "settings.botDock.autoHide.title": "Masquer jusqu’à ce que le pointeur atteigne le bord",
+  "settings.botDock.autoHide.short": "Le dock glisse hors de l’écran. Amenez le pointeur sur le bord droit pour le faire revenir.",
   "botDock.aria": "Bots épinglés",
   "settings.profile.awayEmails": "M'écrire quand je suis absent",
   "settings.recovery.title": "Récupération automatique",
