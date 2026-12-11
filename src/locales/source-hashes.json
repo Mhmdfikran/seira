@@ -3238,6 +3238,8 @@
       "server.mcp.problem.notFound": "c13c9b1627765e908c61becffdecf4dc78277e519d7439722ce0fb6336cd01ca",
       "server.mcp.problem.timeout": "8229ad60ab199a10f9b970656c657c5df4096606b70a1fef3aef09837f832a88",
       "server.mcp.problem.cantConnect": "def48e41b7746250c2af76b8426c8a40d37a27b06972e6537617df9ee691b875",
+      "server.mcp.problem.toolError": "2daac633b8ff9ef663f4ba3ae35cf05d6c2fc0ad86dc3f88bcd1c9b1e10eb7cc",
+      "server.mcp.problem.toolErrorBox": "aaae89551595089cf52f1df452123a968d9d4729cefc5393c107910695d932be",
       "advancedBack.title": "cf152385873f32a5d1ee09edb65c5a3228e9758da44f89a8718fab5f81b388dd",
       "advancedBack.body": "d2755d4ffc132e64543341d332efa1c339e9cdda80f94739cc8a01d0756dbadf",
       "botLimit.created.title": "c8ed0785d466a4784db1862131dd84767f22eefd5ef7edabf794ae5a328df0f7",
