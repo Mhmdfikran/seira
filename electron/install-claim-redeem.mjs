@@ -2,6 +2,7 @@ import { ControlPlaneError } from "./control-plane-client.mjs";
 import { cleanEmail, cloudOriginOf, signInIdentity } from "./cloud-signin.mjs";
 
 export const INSTALL_CLAIM_REDEEM = "/api/cloud/install-claims/redeem";
+const SESSION_PATH = "/api/cloud/desktop/session";
 export const CLAIM_TOKEN = /^sic_[A-Za-z0-9_-]{43}$/;
 const EVENT_KEY = /^sie_[A-Za-z0-9_-]{43}$/;
 const ACCESS_TOKEN = /^omc_[A-Za-z0-9_-]{43}$/;
@@ -32,6 +33,23 @@ function failure(status, payload, retryAfter) {
     return new ControlPlaneError("rate_limited", status, "", seconds);
   }
   return new ControlPlaneError("request_failed", status);
+}
+
+/** Ends the Cloud session a redeem opened. It never throws, so a failure cannot hide the reason it was called for. */
+export async function endInstallClaimSession({ origin, accessToken, fetchImpl = globalThis.fetch, timeoutSignal = (milliseconds) => AbortSignal.timeout(milliseconds) }) {
+  const base = cloudOriginOf(origin);
+  if (!base || typeof accessToken !== "string" || !ACCESS_TOKEN.test(accessToken)) return false;
+  try {
+    const response = await fetchImpl(`${base}${SESSION_PATH}`, {
+      method: "DELETE",
+      headers: new Headers({ authorization: `Bearer ${accessToken}` }),
+      redirect: "error",
+      signal: timeoutSignal(REQUEST_MS),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
 }
 
 /** Trades a one-use install claim token for a device sign-in and the key for the install's progress events. */

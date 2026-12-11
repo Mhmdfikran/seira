@@ -54,7 +54,7 @@ import { signInFromEnv, type AppConfig } from "./config.ts";
 import { cleanupTunnelOrigin, controlPlaneProblem, createTunnelAccount, describeTunnelAccount, describeTunnelState, FLEET_CREDENTIAL_ENV, fleetCredential, startTunnel, type RunningTunnel } from "./tunnel.ts";
 import { planTunnel, type TunnelPlan } from "./cli-tunnel-plan.ts";
 import { cloudOriginFor } from "../electron/cloud-signin.mjs";
-import { CLAIM_TOKEN, installClaimMessage, redeemInstallClaim } from "../electron/install-claim-redeem.mjs";
+import { CLAIM_TOKEN, endInstallClaimSession, installClaimMessage, redeemInstallClaim } from "../electron/install-claim-redeem.mjs";
 import { acceptedWireNames, sentWireName } from "../electron/phone-wire-names.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -528,9 +528,10 @@ export async function runLogin(options: CliOptions, io: CliIo = defaultIo(), eve
       return 1;
     }
     let redeemed;
+    const origin = cloudOriginFor(process.env);
     try {
       redeemed = await redeemInstallClaim({
-        origin: cloudOriginFor(process.env),
+        origin,
         token: given,
         identity: { deviceName: hostname(), platform: process.platform, appVersion: reportableServerVersion() },
       });
@@ -540,6 +541,11 @@ export async function runLogin(options: CliOptions, io: CliIo = defaultIo(), eve
     }
     events.claimKey?.(redeemed.eventKey);
     email = redeemed.account.email;
+    if (existing.email && existing.email.toLowerCase() !== email.toLowerCase()) {
+      await endInstallClaimSession({ origin, accessToken: redeemed.accessToken });
+      io.error("This server is already signed in to another Seira account. Make the command in the Seira app while signed in to that account.");
+      return 1;
+    }
     try {
       state = await account.service.verifyCode(email, null, { accountToken: redeemed.accessToken, user: redeemed.account });
     } catch (error) {

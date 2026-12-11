@@ -152,6 +152,7 @@ case "$*" in
     if [ -n "$FAKE_CLAIM_FAILS" ]; then echo "This install command was already used or has expired. Make a new one in the Seira app." >&2; exit 1; fi
     mkdir -p "$SEIRA_INSTALL_DIR/data/.seira"
     echo '{"companionAccountEmail":"owner@example.com"}' > "$SEIRA_INSTALL_DIR/data/.seira/tunnel-account.json"
+    if [ -n "$FAKE_CLAIM_MISMATCH" ]; then echo "::seira claim-key ${CLAIM_EVENT_KEY}"; echo "This server is already signed in to another Seira account. Make the command in the Seira app while signed in to that account." >&2; exit 1; fi
     [ -n "$FAKE_CLAIM_NO_KEY" ] || echo "::seira claim-key ${CLAIM_EVENT_KEY}"
     exit 0 ;;
   "compose run --rm --no-deps -T seira seira login"*)
@@ -1626,6 +1627,19 @@ describe.skipIf(!posix || !existsSync("/usr/bin/curl"))("deploy/install.sh --tun
     const afterSecond = fake.sent().filter((request) => request.auth === other);
     expect(afterSecond.length).toBeGreaterThan(0);
     expect(existsSync(keyFile)).toBe(false);
+  });
+
+  it("stops, and reports it with the event key, when the server belongs to another account", async () => {
+    const fake = await cloud();
+    const sentence = "This server is already signed in to another Seira account. Make the command in the Seira app while signed in to that account.";
+    const result = claimRun(ARGS, fake.origin, { env: { FAKE_CLAIM_MISMATCH: "1" } });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(sentence);
+    expect(result.docker.some((call) => call === "docker compose up -d --remove-orphans")).toBe(false);
+    const sent = fake.sent();
+    expect(sent.at(-1)).toMatchObject({ auth: CLAIM_EVENT_KEY });
+    expect(sent.at(-1)?.lines.at(-1)).toBe(`::seira fail ${sentence}`);
+    expect(sent.flatMap((request) => request.lines).some((line) => /^::seira (pair|address) /.test(line))).toBe(false);
   });
 
   it("does not print the pair link or say it was sent when the sign-in gave no event key", async () => {

@@ -25,8 +25,13 @@ async function start() {
 const base = (dataDir: string): CliOptions => ({ command: "login", port: 1, dataDir, tailscale: false, tunnel: false, client: false, pair: true, json: false });
 
 /** Runs `login --claim` with the given standard input lines. */
-async function claim(stub: ControlPlaneStub, lines: string[]) {
+async function claim(stub: ControlPlaneStub, lines: string[], signedInAs?: string) {
   const dataDir = mkdtempSync(join(tmpdir(), "seira-login-claim-"));
+  if (signedInAs) {
+    const queue = [`code ${stub.otp}`];
+    const quiet = { log: () => undefined, error: () => undefined, ask: async () => "" };
+    expect(await runLogin({ ...base(dataDir), email: signedInAs, events: true }, quiet, { ask: () => undefined, readLine: async () => queue.shift() ?? null })).toBe(0);
+  }
   const queue = [...lines];
   const keys: string[] = [];
   const text: string[] = [];
@@ -119,6 +124,23 @@ describe("seira login --claim", () => {
     expect(empty.code).toBe(1);
     expect(empty.text).toBe("No install command was given.");
     expect(stub.calls.slice(callsBefore).filter((call) => call.includes("install-claims"))).toEqual([]);
+  });
+
+  it("refuses a claim from another account than the one this server is signed in to, and signs the new session out", async () => {
+    const stub = await start();
+    const result = await claim(stub, [`claim ${stub.claim.token}`], "someone@example.test");
+    expect(result.code).toBe(1);
+    expect(result.keys).toEqual([stub.claim.eventKey]);
+    expect(result.text).toBe("This server is already signed in to another Seira account. Make the command in the Seira app while signed in to that account.");
+    expect((JSON.parse(result.saved) as Record<string, unknown>).companionAccountEmail).toBe("someone@example.test");
+    expect(stub.calls.filter((call) => call === "DELETE /api/cloud/desktop/session")).toHaveLength(1);
+  });
+
+  it("signs in again when the claim is from the account this server already uses", async () => {
+    const stub = await start();
+    const result = await claim(stub, [`claim ${stub.claim.token}`], stub.claim.email.toUpperCase());
+    expect(result.code, result.text).toBe(0);
+    expect(stub.calls).not.toContain("DELETE /api/cloud/desktop/session");
   });
 
   it("reads one claim line and nothing else", async () => {
