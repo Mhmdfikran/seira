@@ -11380,6 +11380,8 @@
   "serverError.file.tooLarge": "Este arquivo tem {size}, acima do limite de {limit} para abrir arquivos do chat. O arquivo continua salvo como {name}.",
   "server.botApi.engineRefusal": "Esta conversa veio pela API do bot, e a IA deste bot não pode trabalhar nela. Inicie uma nova conversa.",
   "server.botApi.confinedWhy": "Esta chamada veio pela API do bot, então ele só pode responder com o que já sabe.",
+  "server.teamBox.confinedWhy": "Esta Team Cloud não consegue manter o trabalho de cada pessoa separado agora, então este bot trabalha sem o shell e sem arquivos até que isso seja resolvido.",
+  "server.teamBox.engineRefusal": "Esta Team Cloud não consegue manter o trabalho de cada pessoa separado agora, e a IA deste bot não funciona sem isso. Tente mais tarde ou escolha outro modelo.",
   "server.sharedDesktop.cardRefusal": "Peça ao dono deste computador ou a um admin para aprovar isto. Você ainda pode recusar.",
   "server.sharedDesktop.browserRefusal": "Peça ao dono deste computador se você precisar do navegador dele.",
   "server.sharedDesktop.automationRefusal": "Peça ao dono deste computador ou a um admin para criar rotinas, fluxos de trabalho e chats em grupo.",

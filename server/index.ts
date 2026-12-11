@@ -273,7 +273,7 @@ import { mainThread, wasOldestThread } from "./main-thread.ts";
 import { computerKindForResource, ManagedDesktopPolicy, type ComputerKind } from "./managed-policy.ts"; import { nudgeCloudTeamPolicy, remoteAccessPaths, startCloudTeamPolicy, stopCloudTeamPolicy } from "./cloud-team-policy.ts"; import { checkCloudTeamRosterSoon, startCloudTeamRoster, stopCloudTeamRoster } from "./cloud-team-roster.ts"; import { createTeamWelcomeStore } from "./team-welcome.ts"; import { teamOnboarding, teamSignInFor } from "./host/team-join-host.ts";
 import { hostedModelPolicy, HOSTED_MODEL_POLICY_HEADER } from "./hosted-models.ts";
 import { CLOUD_HOME_SECRET_KEYS, CLOUD_IGNORED_KEYS, cloudHomeConfiguration, cloudSignedHomeWasSetUp, cloudHomeOffersPlace, cloudHomePlaceRefusal, firstCloudTurnPatch } from "./cloud-home.ts";
-import { botBox, startBotBoxAtBoot } from "./bot-box/boot.ts"; import { boxMissingForEveryBot } from "./bot-box/detect.ts"; import { browserEgress } from "./browser/egress/registry.ts"; import { attachmentsForBox, boxedConversation } from "./box-attachments.ts"; import { brokerPath } from "./bot-box/broker-probe.ts";
+import { botBox, startBotBoxAtBoot } from "./bot-box/boot.ts"; import { teamTurnsUnboxed } from "./bot-box/team-unboxed.ts"; import { boxMissingForEveryBot } from "./bot-box/detect.ts"; import { browserEgress } from "./browser/egress/registry.ts"; import { attachmentsForBox, boxedConversation } from "./box-attachments.ts"; import { brokerPath } from "./bot-box/broker-probe.ts";
 import { createCloudSignedHost } from "./host/cloud-signed-host.ts"; import { createDeleteLeftovers, engineSessionFolders, instanceEnvironment } from "./host/delete-leftovers.ts"; import { createBotNameClash } from "./host/bot-name-clash.ts"; import { hiddenThreadRefusal, hideOthersSyncFolders } from "./host/team-private.ts"; import { createTeamMemberLeft, memoryLayerRecords } from "./host/team-member-left.ts"; import { createUploadOwners, uploadsFor } from "./host/member-uploads.ts"; import { createMemberOwnBot } from "./host/member-own-bot.ts"; import { createVisibilityHost } from "./host/visibility-host.ts"; import { createBotAccessHost, refusalFor, relayedSendRefusal } from "./host/bot-access-gate.ts"; import { createBotAccessRoutes, writeAccess } from "./routes/bot-access.ts"; import { createAccessRequests } from "./host/access-requests.ts";
 import { cloudPowerNow, createCloudPower, registerCloudPower, wokeFromSleep, type CloudPower } from "./cloud-power.ts"; import { createWokeNotifier } from "./cloud-woke.ts"; import { createSharedComputerRoutes } from "./routes/shared-computers.ts";
 import { lentCopies, noteSyncBotTurn } from "./routes/cloud-sync.ts"; import { mcpReconnectLine, retryBrokeredMcp } from "./bot-box/broker-mcp.ts";
@@ -7423,9 +7423,9 @@ async function beginTurn(
   const toolScope = toolScopeForTurn(bot.id);
   guestDrivenTurns.delete(threadId); memberTurns.end(threadId);
   const personConfined = cloudGuestDriven(threadId) || cloudGuestDrivenHandoff(opts?.coordination?.id);
-  const guestConfined = personConfined || botApiThread(threadId);
-  if (guestConfined && instance.adapter.capabilities.guestTurns !== "confined") {
-    throw Object.assign(new PublicError(botApiThread(threadId) ? serverLine(threadLanguage(threadId), "server.botApi.engineRefusal") : guestEngineRefusal(threadId), 409), { code: "guest_engine" });
+  const guestConfined = personConfined || botApiThread(threadId), boxConfined = !guestConfined && teamTurnsUnboxed(CLOUD_TEAM, botBox);
+  if ((guestConfined || boxConfined) && instance.adapter.capabilities.guestTurns !== "confined") {
+    throw Object.assign(new PublicError(boxConfined ? serverLine(threadLanguage(threadId), "server.teamBox.engineRefusal") : botApiThread(threadId) ? serverLine(threadLanguage(threadId), "server.botApi.engineRefusal") : guestEngineRefusal(threadId), 409), { code: "guest_engine" });
   }
   const resolvedImages = extractTurnImages(text);
   const usesNativeImageInput = instance.adapter.capabilities.nativeImageInput === true;
@@ -8225,7 +8225,7 @@ async function beginTurn(
         approvalMode: approvalModeForTurn(bot, commsDepth > 0, threadId),
         approvalModeNow: () => liveApprovalMode(bot, threadId, commsDepth > 0),
         toolScope,
-        ...(guestConfined ? { guestConfined: true, confinedWhy: botApiThread(threadId) ? serverLine(threadLanguage(threadId), "server.botApi.confinedWhy") : confinedWhy(threadId) } : {}),
+        ...(guestConfined || boxConfined ? { guestConfined: true, confinedWhy: boxConfined ? serverLine(threadLanguage(threadId), "server.teamBox.confinedWhy") : botApiThread(threadId) ? serverLine(threadLanguage(threadId), "server.botApi.confinedWhy") : confinedWhy(threadId) } : {}),
         ...(memberConfined ? { asksForEveryTool: true } : {}),
         model,
         effort,
@@ -9426,8 +9426,8 @@ async function runClaimedGroupMemberTurn(
   }
   const roomPolicyRefusal = instance ? policyModelRefusal(instance) : undefined;
   if (!groupSpeakers.has(threadId)) { guestDrivenTurns.delete(threadId); memberTurns.end(threadId); }
-  const roomGuestConfined = cloudGuestDriven(threadId) || cloudGuestDrivenHandoff(orchestration?.roomHandoffId);
-  const roomGuestRefusal = roomGuestConfined && instance?.adapter.capabilities.guestTurns !== "confined" ? guestEngineRefusal(threadId) : undefined;
+  const roomGuestConfined = cloudGuestDriven(threadId) || cloudGuestDrivenHandoff(orchestration?.roomHandoffId), roomBoxConfined = !roomGuestConfined && teamTurnsUnboxed(CLOUD_TEAM, botBox);
+  const roomGuestRefusal = (roomGuestConfined || roomBoxConfined) && instance?.adapter.capabilities.guestTurns !== "confined" ? (roomBoxConfined ? serverLine(threadLanguage(threadId), "server.teamBox.engineRefusal") : guestEngineRefusal(threadId)) : undefined;
   if (!instance || roomPolicyRefusal || roomGuestRefusal) {
     const message = roomPolicyRefusal ?? roomGuestRefusal ?? `${bot.name}'s model is unavailable`;
     store.appendMessage(threadId, {
@@ -10084,7 +10084,7 @@ async function runClaimedGroupMemberTurn(
         images: turnImages,
         approvalMode: turnApprovalMode,
         toolScope: roomToolScope,
-        ...(roomGuestConfined ? { guestConfined: true, confinedWhy: confinedWhy(threadId) } : {}),
+        ...(roomGuestConfined || roomBoxConfined ? { guestConfined: true, confinedWhy: roomBoxConfined ? serverLine(threadLanguage(threadId), "server.teamBox.confinedWhy") : confinedWhy(threadId) } : {}),
         system: roomSystem.text,
         systemStable: roomSystem.stable,
         systemVolatile: roomSystem.volatile, systemVolatileParts: roomSystem.volatileParts,
