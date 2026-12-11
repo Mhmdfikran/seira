@@ -306,8 +306,10 @@ check_os() {
   release="$SYSROOT/etc/os-release"
   if [ ! -r "$release" ]; then
     if [ "$(uname -s 2>/dev/null)" = Darwin ]; then
+      CHECK_ID=os-unknown
       fix "This is a Mac. Seira's installer runs on a Linux server: $SUPPORTED_OS."
     else
+      CHECK_ID=os-unknown
       fix "This server's operating system can't be identified. Seira's installer runs on $SUPPORTED_OS: pick one of those."
     fi
     return

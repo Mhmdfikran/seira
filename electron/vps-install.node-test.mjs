@@ -57,6 +57,7 @@ if [ "$mode" = check ]; then
   echo "::seira check disk ok Plenty of disk space"
   if [ -f "$BOX/leak" ]; then echo "::seira check account ok $(cat "$BOX/leak")"; fi
   if [ -f "$BOX/docker-bad" ]; then echo "::seira check docker-install fix Docker is not installed"; echo "::seira checks fix"; exit 1; fi
+  if [ -f "$BOX/untested" ]; then echo "::seira check os fix This server runs Rocky Linux 9"; echo "::seira check apparmor-install fix AppArmor's tools are missing"; echo "::seira checks fix"; exit 1; fi
   if [ -f "$BOX/docker-broken" ]; then echo "::seira check docker fix Docker is stopped"; echo "::seira checks fix"; exit 1; fi
   echo "::seira checks ok"
   exit 0
@@ -103,6 +104,8 @@ async function world(options = {}) {
   mkdirSync(stub); mkdirSync(box);
   writeFileSync(path.join(stub, "sudo"), SUDO_STUB, { mode: 0o755 });
   writeFileSync(path.join(stub, "id"), ID_STUB, { mode: 0o755 });
+  if (options.uname !== undefined) writeFileSync(path.join(stub, "uname"), options.uname === null ? "#!/bin/sh\necho \"'uname' is not recognized as an internal or external command\" >&2\nexit 1\n" : `#!/bin/sh\necho ${options.uname}\n`, { mode: 0o755 });
+  writeFileSync(path.join(stub, "docker"), '#!/bin/sh\necho "docker $*" >> "$BOX/docker.log"\nprintf "Pairing code 654321\\nLink           https://c-0123456789abcdef0123456789abcdef.example.test/pair#code=PAIR-CODE-2\\n"\n', { mode: 0o755 });
   const installer = path.join(root, "install.sh");
   writeFileSync(installer, options.installer ?? INSTALLER);
   const hostKeys = (options.hostKeys ?? ["ed25519"]).map((kind) => keyPair(kind, kind === "rsa" ? { bits: 2048 } : kind === "ecdsa" ? { bits: 256 } : undefined));
@@ -157,7 +160,7 @@ function harness(w, extra = {}) {
   const events = [], added = [];
   const session = createInstallSession({
     emit: (event) => events.push(event),
-    addServer: async (url) => { added.push(url); w.log.push({ kind: "add" }); return { outcome: "connected" }; },
+    addServer: async (url) => { added.push(url); w.log.push({ kind: "add", closedBefore: w.state.closed }); return { outcome: "connected" }; },
     installer: w.installer, savedHosts: createSavedHosts({ dir: w.dataDir }), knownHostsFile: w.knownHosts, agent: null, ...extra,
   });
   const has = (type) => events.some((event) => event.type === type);
@@ -420,7 +423,7 @@ test("Install runs the installer with the tunnel and events options, shows each 
   } finally { await w.close(); }
 });
 
-test("the pairing link closes the connection, removes the folder first, then adds the server", async () => {
+test("the pairing link removes the folder first, adds the server, then closes the connection", async () => {
   const w = await world({ password: "pw" });
   try {
     const h = harness(w);
@@ -432,6 +435,7 @@ test("the pairing link closes the connection, removes the folder first, then add
     await h.wait("connected");
     const kinds = w.log.map((entry) => (entry.kind === "add" ? "add" : /rm -rf/.test(entry.command) ? "rm" : "other"));
     assert.ok(kinds.indexOf("rm") !== -1 && kinds.indexOf("rm") < kinds.indexOf("add"));
+    assert.equal(w.log.find((entry) => entry.kind === "add").closedBefore, 0);
     await until(() => w.state.closed >= 1, "the connection to close");
     assert.deepEqual(w.folders(), []);
     assert.equal(await h.session.check(), false);
@@ -793,6 +797,67 @@ test("a conflict in both sources is reported as both", async () => {
     void h.session.start(request(w));
     assert.equal((await h.wait("failed")).source, "both");
     assert.equal(h.session.forgetHost(), false);
+  } finally { await w.close(); }
+});
+
+test("when adding the server fails, a new one-time link is made over the same connection and tried once more", async () => {
+  const w = await world({ password: "pw" });
+  try {
+    let tries = 0;
+    const h = harness(w, { addServer: async (url) => { tries += 1; h.added.push(url); return { outcome: tries === 1 ? "problem" : "connected" }; } });
+    await toChecks(w, h);
+    const done = h.session.install({});
+    await h.wait("askCode");
+    h.session.sendCode("12345678");
+    await done;
+    await h.wait("connected");
+    assert.deepEqual(h.added, ["https://c-0123456789abcdef0123456789abcdef.example.test/pair#code=PAIR-CODE-1", "https://c-0123456789abcdef0123456789abcdef.example.test/pair#code=PAIR-CODE-2"]);
+    assert.match(readFileSync(path.join(w.box, "docker.log"), "utf8"), /^docker compose --project-directory \/opt\/seira exec -T seira seira pair --label First admin --ttl 10m\n$/);
+    await until(() => w.state.closed >= 1, "the connection to close");
+  } finally { await w.close(); }
+});
+
+test("when the second try fails too, it fails as pairFailed and closes", async () => {
+  const w = await world({ password: "pw" });
+  try {
+    const h = harness(w, { addServer: async (url) => { h.added.push(url); return { outcome: "problem" }; } });
+    await toChecks(w, h);
+    const done = h.session.install({});
+    await h.wait("askCode");
+    h.session.sendCode("12345678");
+    await done;
+    assert.equal((await h.wait("failed")).reason, "pairFailed");
+    assert.equal(h.added.length, 2);
+    await until(() => w.state.closed >= 1, "the connection to close");
+  } finally { await w.close(); }
+});
+
+for (const [name, uname, reason] of [["a Mac", "Darwin", "macServer"], ["a server with no uname, as Windows", null, "notLinux"], ["a BSD server", "FreeBSD", "notLinux"]]) {
+  test(`${name} is said as such before the administrator check or any upload`, async () => {
+    const w = await world({ password: "pw", uname });
+    try {
+      const h = harness(w);
+      void h.session.start(request(w));
+      await h.wait("hostKey");
+      h.session.acceptHostKey();
+      assert.equal((await h.wait("failed")).reason, reason);
+      assert.deepEqual(w.log.map((entry) => entry.command), ["uname -s"]);
+    } finally { await w.close(); }
+  });
+}
+
+test("an untested OS and missing AppArmor tools install only when the person agreed to both, with their options", async () => {
+  const w = await world({ password: "pw" });
+  try {
+    writeFileSync(path.join(w.box, "untested"), "");
+    const h = harness(w);
+    assert.equal((await toChecks(w, h)).result, "fix");
+    assert.equal(await h.session.install({ allowUntestedOs: true }), false);
+    assert.equal(await h.session.install({ installApparmor: true }), false);
+    void h.session.install({ allowUntestedOs: true, installApparmor: true, installDocker: true });
+    await h.wait("askCode");
+    assert.match(readFileSync(path.join(w.box, "runs.log"), "utf8"), /\n--tunnel --events --account-email me@example\.com --install-apparmor --allow-untested-os\n$/);
+    await h.session.cancel();
   } finally { await w.close(); }
 });
 

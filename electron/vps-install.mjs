@@ -200,6 +200,7 @@ export function createInstallSession(deps) {
   let cancelled = false;
   let making = null;
   let lastLink = null;
+  let lastAddress = null;
   const flags = { changed: false, declined: false, timedOut: false, limited: false, source: null };
   let conflict = null;
   const sourceOf = (system, saved) => (system && saved ? "both" : system ? "system" : "saved");
@@ -361,6 +362,13 @@ export function createInstallSession(deps) {
 
   const prefix = () => (elevation === "root" ? "" : elevation === "sudo" ? "sudo -n " : "sudo -S -p '' ");
 
+  async function detectPlatform() {
+    const probe = await run("uname -s");
+    const name = probe.stdout.trim();
+    if (probe.code === 0 && name === "Linux") return;
+    throw new InstallFailure(name === "Darwin" ? "macServer" : "notLinux");
+  }
+
   async function detectAdministrator() {
     emit({ type: "phase", phase: "rights" });
     const who = await run("id -u");
@@ -451,23 +459,42 @@ export function createInstallSession(deps) {
     drop();
   }
 
+  const added = async (url) => {
+    let outcome;
+    try { outcome = await addServer(url); } catch { outcome = { outcome: "problem" }; }
+    return outcome === true || outcome === undefined || (typeof outcome === "object" && outcome?.outcome === "connected");
+  };
+
+  /** A new one-time link from the installed server, over the same connection, for a second try at adding it. */
+  async function freshPairingLink() {
+    if (!client || !lastAddress) return null;
+    try {
+      const made = await run(`${prefix()}docker compose --project-directory /opt/seira exec -T seira seira pair --label 'First admin' --ttl 10m`,
+        { input: elevation === "sudo-password" ? `${secrets?.sudoPassword ?? ""}\n` : null });
+      const line = made.stdout.split("\n").find((text) => /^Link\s+/.test(text));
+      return line ? pairingLink(line.replace(/^Link\s+/, "").trim(), lastAddress) : null;
+    } catch { return null; }
+  }
+
   async function finishWithPairing(url) {
     if (cancelled || finished) return;
     finished = true;
     await within(removeTemporaryFolder(), CANCEL_BUDGET_MS, () => undefined);
+    let ok = await added(url);
+    if (!ok && !cancelled) {
+      const again = await within(freshPairingLink(), QUICK_MS, () => null);
+      if (again) ok = await added(again);
+    }
     closeConnection();
     drop();
     if (cancelled) return;
-    let outcome;
-    try { outcome = await addServer(url); } catch { outcome = { outcome: "problem" }; }
-    const ok = outcome === true || outcome === undefined || (typeof outcome === "object" && outcome?.outcome === "connected");
     send(ok ? { type: "connected" } : { type: "failed", reason: "pairFailed", step: "pair", sentence: null });
   }
 
-  async function runInstall(installDocker) {
+  async function runInstall({ installDocker, installApparmor, allowUntestedOs }) {
     stage = "installing";
     emit({ type: "phase", phase: "installing" });
-    const args = `--tunnel --events --account-email ${shellQuote(email)}${installDocker ? " --install-docker" : ""}`;
+    const args = `--tunnel --events --account-email ${shellQuote(email)}${installDocker ? " --install-docker" : ""}${installApparmor ? " --install-apparmor" : ""}${allowUntestedOs ? " --allow-untested-os" : ""}`;
     let pair = null, pairSeen = false, announced = "", failedStep = null, failedSentence = null, fatal = null;
     let asks = 0, announce = () => {}, doneSeen = () => {};
     const pairWait = new Promise((resolve) => { announce = resolve; });
@@ -478,7 +505,7 @@ export function createInstallSession(deps) {
         if (event.state === "start") lastStep = event.id;
         if (event.state === "fail") { failedStep = event.id; failedSentence = event.sentence || null; }
       } else if (event.type === "ask") { asks += 1; codeSent = false; waitingForCode = true; stage = "code"; emit({ type: "askCode", email, ...(asks > 1 ? { again: true } : {}) }); }
-      else if (event.type === "address") announced = event.url;
+      else if (event.type === "address") { announced = event.url; lastAddress = event.url; }
       else if (event.type === "pair") { pair = pairingLink(event.url, announced); pairSeen = true; announce(); }
       else if (event.type === "done") doneSeen();
       else if (event.type === "fail") fatal = event.sentence;
@@ -508,6 +535,7 @@ export function createInstallSession(deps) {
         secrets = { user: prepared.user, method: prepared.method, password: prepared.password, passphrase: prepared.passphrase, sshPassphrase: prepared.sshPassphrase, sudoPassword: prepared.sudoPassword, key: prepared.key };
         emit({ type: "phase", phase: "connecting" });
         await connect();
+        await detectPlatform();
         await detectAdministrator();
         await upload();
         await runChecks();
@@ -541,12 +569,12 @@ export function createInstallSession(deps) {
       return true;
     },
 
-    async install({ installDocker = false } = {}) {
+    async install({ installDocker = false, installApparmor = false, allowUntestedOs = false } = {}) {
       if (stage !== "checked" || finished || !lastChecks) return false;
-      const fixes = lastChecks.items.filter((item) => item.level === "fix");
-      const dockerInstall = fixes.some((item) => item.id === "docker-install");
-      if (fixes.some((item) => item.id !== "docker-install") || (dockerInstall && installDocker !== true)) return false;
-      try { await runInstall(dockerInstall); } catch (error) { await fail(error); }
+      const agreed = { "docker-install": installDocker === true, "apparmor-install": installApparmor === true, os: allowUntestedOs === true };
+      const fixes = new Set(lastChecks.items.filter((item) => item.level === "fix").map((item) => item.id));
+      if ([...fixes].some((id) => !Object.hasOwn(agreed, id) || !agreed[id])) return false;
+      try { await runInstall({ installDocker: fixes.has("docker-install"), installApparmor: fixes.has("apparmor-install"), allowUntestedOs: fixes.has("os") }); } catch (error) { await fail(error); }
       return true;
     },
 
@@ -649,7 +677,7 @@ export function installVpsInstall({ ipcMain, guard, dialog, add, dataDir, resour
   handle("accept-host-key", () => current?.acceptHostKey() ?? false);
   handle("reject-host-key", () => current?.rejectHostKey() ?? false);
   handle("check", () => current?.check() ?? false);
-  handle("install", (_event, options) => current?.install({ installDocker: options?.installDocker === true }) ?? false);
+  handle("install", (_event, options) => current?.install({ installDocker: options?.installDocker === true, installApparmor: options?.installApparmor === true, allowUntestedOs: options?.allowUntestedOs === true }) ?? false);
   handle("send-code", (_event, code) => current?.sendCode(text(code, 16)) ?? false);
   handle("cancel", async () => { pickedKey = null; await current?.cancel(); return true; });
 }

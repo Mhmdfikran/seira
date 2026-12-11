@@ -526,7 +526,7 @@ const __APP_VERSION__: string;
         acceptHostKey(): Promise<boolean>;
         rejectHostKey(): Promise<boolean>;
         check(): Promise<boolean>;
-        install(options: { installDocker: boolean }): Promise<boolean>;
+        install(options: { installDocker: boolean; installApparmor?: boolean; allowUntestedOs?: boolean }): Promise<boolean>;
         sendCode(code: string): Promise<boolean>;
         cancel(): Promise<boolean>;
         onEvent(callback: (event: import("./ogb").ServerInstallEvent) => void): () => void;
