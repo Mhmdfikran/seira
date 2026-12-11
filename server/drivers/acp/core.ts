@@ -1521,7 +1521,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
               const failure = err as NodeJS.ErrnoException & { killed?: boolean };
               // A CLI that rejects --version in its ACP mode (`mcode acp --version`) is not missing: its own initialize answer carries the version.
               if (support.versionFromInitialize === true && typeof failure.code === "number") {
-                void versionFromInitialize(env, config.cli).then((version) => resolve(version ? { version } : { reason: versionCheckFailed(config.cli) }));
+                void versionFromInitialize(env, config.cli).catch(() => null).then((version) => resolve(version ? { version } : { reason: versionCheckFailed(config.cli) }));
                 return;
               }
               const reason = failure.code === "ENOENT"

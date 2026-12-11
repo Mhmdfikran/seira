@@ -15,9 +15,11 @@ function usableVersion(value: unknown): string | null {
 /** Reads `agentInfo.version` from the agent's own `initialize` answer, in an empty folder, with no session, tool or
  * permission. Null when the agent does not answer, answers with an error, or names no usable version. */
 export async function versionFromInitialize(env: Record<string, string | undefined>, cli: string): Promise<string | null> {
-  const cwd = makeOwnedTempFolder(FOLDER_PREFIX);
+  let cwd: string | undefined;
   let child: ReturnType<typeof spawnCli> | undefined;
   try {
+    cwd = makeOwnedTempFolder(FOLDER_PREFIX);
+    // Intentional: no `box` request, so the box applies its defaults and passes no `allowEnv`. A turn passes the instance's variable names; this probe stays stricter, and an agent that needs its key to answer `initialize` reports "unavailable", as before.
     child = spawnCli(cli, [], { cwd, env, stdio: ["pipe", "pipe", "pipe"] }, "bot");
     const agent = child;
     return await new Promise<string | null>((resolve) => {
@@ -55,6 +57,6 @@ export async function versionFromInitialize(env: Record<string, string | undefin
     return null;
   } finally {
     if (child) await killCliTree(child, 500).catch(() => false);
-    removeOwnedTempFolder(cwd);
+    if (cwd) removeOwnedTempFolder(cwd);
   }
 }
