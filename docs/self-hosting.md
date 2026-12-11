@@ -141,9 +141,9 @@ would answer the whole internet over plain http. More options are in
 
 ### Docker with your own domain
 
-On a fresh Ubuntu 22.04 or 24.04 server (x86-64), one command checks the
-server, installs Seira under `/opt/seira` and ends with HTTPS on your
-domain:
+On a fresh Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13 server (x86-64 or
+ARM64), one command checks the server, installs Seira under `/opt/seira` and
+ends with HTTPS on your domain:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/seira-bot/seira/main/deploy/install.sh | sudo sh -s -- --domain seira.example.com
