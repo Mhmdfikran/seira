@@ -1199,9 +1199,10 @@ opens the team's page on the Cloud site (`/cloud/team/<id>`), not a chat. Nothin
 - **Someone invited who never opened the team.** The machine first learns of a member at their first pairing, so until
   then they are in no People list, and nothing says they joined (`team.people`): the Admin sends no roster and no
   "joined" of its own.
-- **Turns while the box is off.** Without the bot box (bubblewrap refused, or switched off) every turn on a Team Cloud
-  runs confined, as a guest's does: no shell and no file tools, and the turn is told why (`server.teamBox.confinedWhy`).
-  An engine that cannot run a turn confined refuses it. The limits below are what still holds for a process the box would
+- **Turns while the box is off.** When the machine refuses the bot box (no bubblewrap, or user namespaces refused) every
+  turn on a Team Cloud runs confined, as a guest's does: no shell and no file tools, and the turn is told why (`server.teamBox.confinedWhy`).
+  An engine that cannot run a turn confined refuses it. `SEIRA_BOT_BOX=0` is the operator's own choice, which the Admin
+  shows, and leaves turns open. The limits below are what still holds for a process the box would
   take that is not a turn's own tools, such as a bot's MCP server.
 - **Team files without a box, and the cap for bots.** Without the bot box nothing keeps Team files read-only for a bot:
   a bot's process can write it, and its changes are still recorded. The 5 GB cap holds for the page at every upload, but

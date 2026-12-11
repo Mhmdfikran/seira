@@ -83,7 +83,8 @@ connects to a path inside the box.
 
 `SEIRA_BOT_BOX=0` turns the box off. The box is never on without a working unprivileged bubblewrap: if the kernel
 refuses user namespaces or there is no `bwrap` on `PATH`, the box reports `off` with the reason, and the Admin shows it.
-On a Team Cloud every turn then runs confined, with no shell or file tools, until the box is on again (docs/team-cloud.md).
+On a Team Cloud whose machine refuses the box, every turn then runs confined, with no shell or file tools, until the box
+is on again (docs/team-cloud.md). `SEIRA_BOT_BOX=0` leaves turns open.
 With no `bwrap`, `GET /api/department-folders` also returns `boxMissing: "no-bwrap"`, and the folder card names the
 package to install. When every bot was meant to be boxed (a Cloud home, or `SEIRA_BOT_BOX=1`), the config
 response carries the same `boxMissing`, and the first screen shows the install command once.
