@@ -1,6 +1,7 @@
 // The words a person reads when a step on one of their MCP servers fails: which server, why, and what to do. Only failures
 // worded by an MCP client or by this server's own proxies are recognised. A tool's own error ("thread not found") is that
-// tool's answer rather than the server failing, so it gets no line and its output speaks for itself.
+// tool's answer rather than the server failing: mcpFailureKind has no kind for it, and the step's line says only that the
+// server answered and the tool reported the error, so a person can tell it from a connection failure.
 import { serverLine, type ServerLineKey } from "./server-lines.ts";
 
 export type McpFailureKind = "sign-in" | "refused" | "not-found" | "timeout" | "cant-connect";
@@ -69,10 +70,22 @@ export function mcpServerOfTool(tool: string, servers: readonly string[]): strin
   });
 }
 
-/** The `problem` line for a finished step: only a failed step on a configured MCP server whose failure is recognised has one. */
-export function mcpToolProblem(tool: string, ok: boolean | undefined, output: string | undefined, servers: readonly string[], language?: string): { problem?: string } {
+/** The tool's own name: the step's tool name without the prefix that names its server. */
+function bareToolName(tool: string, server: string): string {
+  const own = server.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flat = server.replace(/[^A-Za-z0-9_]+/g, "_").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return tool.replace(new RegExp(`^(?:mcp__${own}__|${own}__|${own}\\.|${flat}_)`, "i"), "") || tool;
+}
+
+/** What the engine ran the server in: the bot's box (its own working folder and files), or the server itself. */
+export type McpLaunchPlace = { boxed: boolean };
+
+/** The `problem` line for a finished step: only a failed step on a configured MCP server has one. A recognised failure of
+ * the server gets its reason; any other failure is the tool's own error, and the line says so, with where the server ran. */
+export function mcpToolProblem(tool: string, ok: boolean | undefined, output: string | undefined, servers: readonly string[], language?: string, place?: McpLaunchPlace): { problem?: string } {
   if (ok !== false || !output) return {};
   const server = mcpServerOfTool(tool, servers);
-  const kind = server ? mcpFailureKind(output) : null;
-  return server && kind ? { problem: serverLine(language, KIND_LINE[kind], { name: server }) } : {};
+  if (!server) return {};
+  const kind = mcpFailureKind(output);
+  if (kind) return { problem: serverLine(language, KIND_LINE[kind], { name: server }) };
+  return { problem: serverLine(language, place?.boxed ? "server.mcp.problem.toolErrorBox" : "server.mcp.problem.toolError", { name: server, tool: bareToolName(tool, server) }) };
 }

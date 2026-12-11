@@ -27143,6 +27143,8 @@
       "server.mcp.problem.notFound": "c13c9b1627765e908c61becffdecf4dc78277e519d7439722ce0fb6336cd01ca",
       "server.mcp.problem.timeout": "8229ad60ab199a10f9b970656c657c5df4096606b70a1fef3aef09837f832a88",
       "server.mcp.problem.cantConnect": "def48e41b7746250c2af76b8426c8a40d37a27b06972e6537617df9ee691b875",
+      "server.mcp.problem.toolError": "2daac633b8ff9ef663f4ba3ae35cf05d6c2fc0ad86dc3f88bcd1c9b1e10eb7cc",
+      "server.mcp.problem.toolErrorBox": "aaae89551595089cf52f1df452123a968d9d4729cefc5393c107910695d932be",
       "server.mcp.reconnect.many": "a83fbf2486bbacf6b0197c908f978818abd6e01a3898467b191c07295570c2ce",
       "server.bots.nameClash": "9adc3a8459a3354c9505beacbaa3dc6f7627a9b88ceaca19511c6112820228d3",
       "star.title": "8b15c187697b1aa546b27f3bac2da61a34a7cd951c58d938a23bdef975ad986e",
