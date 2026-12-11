@@ -46,11 +46,17 @@ function ipv6Groups(address) {
   return [...left, ...Array(fill).fill("0"), ...right].map((group) => Number.parseInt(group, 16));
 }
 
-/** The IPv4 address a NAT64 or 6to4 address stands for, which a translator will route to. */
+/** An IPv4-translated address (RFC 2765, `::ffff:0:a.b.c.d`). Node's BlockList folds it into the IPv4-mapped range, so
+ * its groups are read directly. */
+function siitIPv4At(groups) {
+  return groups.length === 8 && groups.slice(0, 4).every((group) => group === 0) && groups[4] === 0xffff && groups[5] === 0 ? 6 : -1;
+}
+
+/** The IPv4 address a NAT64, 6to4 or IPv4-translated address stands for, which a translator will route to. */
 function embeddedIPv4(address) {
-  const at = NAT64.check(address, "ipv6") ? 6 : SIX_TO_FOUR.check(address, "ipv6") ? 1 : -1;
-  if (at === -1) return undefined;
   const groups = ipv6Groups(address);
+  const at = NAT64.check(address, "ipv6") ? 6 : SIX_TO_FOUR.check(address, "ipv6") ? 1 : siitIPv4At(groups);
+  if (at === -1) return undefined;
   const high = groups[at] ?? 0;
   const low = groups[at + 1] ?? 0;
   return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
