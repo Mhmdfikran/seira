@@ -325,7 +325,11 @@ check_os() {
       if [ "$ALLOW_UNTESTED_OS" = 1 ]; then
         note "This server runs $os_name, which the installer is not tested on; going on as asked."
       else
-        fix "This server runs $os_name. Seira's installer runs on $SUPPORTED_OS: pick one of those, or run again with --allow-untested-os to try anyway."
+        if [ "$EVENTS" = yes ]; then
+          fix "This server runs $os_name. Seira's installer is tested on $SUPPORTED_OS. It may still work here."
+        else
+          fix "This server runs $os_name. Seira's installer runs on $SUPPORTED_OS: pick one of those, or run again with --allow-untested-os to try anyway."
+        fi
       fi
       ;;
   esac

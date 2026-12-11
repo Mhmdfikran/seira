@@ -290,6 +290,13 @@ describe.skipIf(!posix)("deploy/install.sh", () => {
     }
   });
 
+  it("words an untested operating system for an app without the command-line option", () => {
+    const osRelease = 'PRETTY_NAME="Rocky Linux 9.4 (Blue Onyx)"\nVERSION_ID="9.4"\nID="rocky"\n';
+    const result = run(["--check", "--domain", "seira.example.com", "--events"], { osRelease });
+    expect(result.stdout).toContain("::seira check os fix This server runs Rocky Linux 9.4 (Blue Onyx). Seira's installer is tested on Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13. It may still work here.");
+    expect(result.stdout).not.toContain("--allow-untested-os");
+  });
+
   it("passes an ARM64 server, noting what differs there", () => {
     for (const arch of ["aarch64", "arm64"]) {
       const result = run(["--check", "--domain", "seira.example.com"], { env: { FAKE_ARCH: arch } });
