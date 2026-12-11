@@ -55,7 +55,7 @@ settings() {
   TUNNEL_MIN_VERSION=0.1.186
   # The first release whose image has `seira login --claim`.
   CLAIM_MIN_VERSION=0.1.208
-  CLOUD_ORIGIN="${SEIRA_CLOUD_ORIGIN:-https://cloud.seira.bot}"
+  CLOUD_ORIGIN="${SEIRA_CLOUD_ORIGIN:-https://$CLOUD_HOST}"
   CLAIM_EVENTS_PATH=/api/cloud/install-claims/events
   CLAIM_GIVEN=no
   CLAIM_VALUE=""

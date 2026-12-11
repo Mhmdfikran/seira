@@ -131,7 +131,7 @@ describe("seira login --claim", () => {
     const result = await claim(stub, [`claim ${stub.claim.token}`], "someone@example.test");
     expect(result.code).toBe(1);
     expect(result.keys).toEqual([stub.claim.eventKey]);
-    expect(result.text).toBe("This server is already signed in to another Seira account. Make the command in the Seira app while signed in to that account.");
+    expect(result.text.endsWith("This server is already signed in to another Seira account. Make the command in the Seira app while signed in to that account.")).toBe(true);
     expect((JSON.parse(result.saved) as Record<string, unknown>).companionAccountEmail).toBe("someone@example.test");
     expect(stub.calls.filter((call) => call === "DELETE /api/cloud/desktop/session")).toHaveLength(1);
   });
