@@ -576,6 +576,7 @@ export type ServerInstallEvent =
   | { type: "checks"; result: "ok" | "fix"; items: { id: string; level: "ok" | "fix" | "note"; sentence: string }[] }
   | { type: "step"; id: string; state: "start" | "done" | "fail"; sentence: string | null }
   | { type: "askCode"; email: string; again?: true }
+  | { type: "link"; state: "lost" | "back" }
   | { type: "connected" }
   | { type: "cancelled" }
   | { type: "failed"; reason: string; step: string | null; sentence: string | null; source?: "saved" | "system" | "both" };

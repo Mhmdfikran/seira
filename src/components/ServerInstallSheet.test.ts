@@ -237,3 +237,11 @@ it("a Mac or a server without Linux is named in plain words", async () => {
   await act(async () => { emit({ type: "failed", reason: "notLinux", step: null, sentence: null }); });
   expect(document.querySelector("[data-install-problem]")!.textContent).toContain("This server does not run Linux.");
 });
+
+it("a dropped link says the install keeps going until the link is back", async () => {
+  await fill();
+  await act(async () => { emit({ type: "step", id: "image", state: "start", sentence: null }); emit({ type: "link", state: "lost" }); });
+  expect(document.querySelector("[data-install-link-lost]")!.textContent).toBe("The connection to your server dropped. The installation keeps going there while Seira connects again.");
+  await act(async () => { emit({ type: "link", state: "back" }); });
+  expect(document.querySelector("[data-install-link-lost]")).toBeNull();
+});

@@ -39427,6 +39427,7 @@
       "serverInstall.stopAsk.sub": "30ff43f6410a3ec2d295690f0fb083ddcd9d469d9f66f6002859db16a5f55d21",
       "serverInstall.stopAsk.keep": "4f6f0dad95d8f7a3c3e22def2900bdbcba480e34da28114877aae6cba0b79c7d",
       "serverInstall.stopAsk.stop": "52b40c33d50bcfae0852dbe6e0e0325113f439d8f5fd3d8b17dc8f2bb0ece97d",
+      "serverInstall.linkLost": "3c9655a607e3a83d4fd07732db77a038355af0ab200f2882ad16b082b52dade1",
       "call.view.calling": "326db06c51f75866db94bb3e2770abfb0d77a7cd68acc9c733a4fa6d4e659b1c",
       "call.view.callWith": "a868839a786566d78921275693270226aef9e585dacd5620297f111af1f0accb",
       "call.view.open": "4075fd880460ff4516a561a3419e1d93e7d424896c3d8b6b9114c04bbe11ec24",

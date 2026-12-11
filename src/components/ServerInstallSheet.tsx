@@ -93,6 +93,7 @@ export function ServerInstallSheet({ onBack, onConnected, onBusy, closeAsked = f
   const [agent, setAgent] = useState(false);
   const [agreed, setAgreed] = useState<Record<string, boolean>>({});
   const [codeSent, setCodeSent] = useState(false);
+  const [linkLost, setLinkLost] = useState(false);
   const [code, setCode] = useState("");
   const [starting, setStarting] = useState(false);
   const done = useRef(onConnected);
@@ -114,9 +115,10 @@ export function ServerInstallSheet({ onBack, onConnected, onBusy, closeAsked = f
           steps: [...steps.filter(step => step.id !== event.id), { id: event.id, state: event.state === "start" ? "now" : "done", sentence: event.sentence }] };
       }); break;
       case "askCode": setCode(""); setCodeSent(false); setScreen(current => ({ name: "install", steps: current.name === "install" ? current.steps : [], email: event.email, again: event.again === true })); break;
+      case "link": setLinkLost(event.state === "lost"); break;
       case "connected": done.current(); break;
       case "cancelled": setKeyFile(null); setScreen({ name: "form" }); break;
-      case "failed": setScreen({ name: "failed", reason: event.reason, step: event.step, sentence: event.sentence, source: event.source ?? null }); break;
+      case "failed": setLinkLost(false); setScreen({ name: "failed", reason: event.reason, step: event.step, sentence: event.sentence, source: event.source ?? null }); break;
       default: break;
     }
   }), [bridge]);
@@ -238,6 +240,7 @@ export function ServerInstallSheet({ onBack, onConnected, onBusy, closeAsked = f
   if (screen.name === "install") return <div data-server-install="install" className={frame}>
     {head}
     {stopAsk}
+    {linkLost && <p role="status" data-install-link-lost className="inline-flex items-center gap-2 text-[13px] text-ink-secondary"><Loader2 size={15} className="animate-spin" aria-hidden="true" />{t("serverInstall.linkLost")}</p>}
     <Checklist label={t("serverInstall.progress")} items={screen.steps.map((step, index) => ({ key: `${index}-${step.id}`, state: step.state, title: stepLabel(step.id) }))} />
     <Details sentences={screen.steps.map(step => step.sentence).filter((sentence): sentence is string => Boolean(sentence))} />
     {screen.email && <form data-install-code-form onSubmit={(event) => void sendCode(event)} className="flex flex-col gap-2">

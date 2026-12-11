@@ -12,6 +12,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createInstallSession, CONNECT_TIMEOUT_MS, installerPath, installVpsInstall, openOldPemKey, parseAddress, parseSeiraLine, readKeyFile, shellQuote } from "./vps-install.mjs";
 import { createSavedHosts, fingerprint } from "./vps-install-hosts.mjs";
+import { ID_STUB, INSTALLER, SUDO_STUB } from "./vps-install.test.fixture.mjs";
 
 const require = createRequire(import.meta.url);
 const { Server, utils } = require("./vendor/ssh2.cjs");
@@ -27,65 +28,6 @@ function keyPair(kind, options) {
 }
 
 process.env.SEIRA_TUNNEL_HOST_SUFFIX = ".example.test";
-
-const SUDO_STUB = `#!/bin/sh
-[ "\${FAKE_SUDO:-none}" = tty ] && { echo "sudo: sorry, you must have a tty to run sudo" >&2; exit 1; }
-if [ "$1" = "-S" ]; then mode=S; shift; shift; shift; else mode=n; shift; fi
-if [ "$mode" = n ]; then
-  [ "\${FAKE_SUDO:-none}" = nopass ] || { echo "sudo: a password is required" >&2; exit 1; }
-  exec "$@"
-fi
-[ "\${FAKE_SUDO:-none}" = none ] && { echo "alice is not in the sudoers file." >&2; exit 1; }
-IFS= read -r pass
-[ "$pass" = "$FAKE_SUDO_PASSWORD" ] || { echo "Sorry, try again." >&2; exit 1; }
-[ "$1" = "-v" ] && exit 0
-exec "$@"
-`;
-const ID_STUB = `#!/bin/sh
-if [ "$1" = "-u" ]; then echo "\${FAKE_UID:-0}"; else exec /usr/bin/id "$@"; fi
-`;
-const INSTALLER = `#!/bin/sh
-echo "$*" >> "$BOX/runs.log"
-mode=install; email=""
-while [ $# -gt 0 ]; do
-  case "$1" in --check) mode=check;; --account-email) shift; email="$1";; esac
-  shift
-done
-if [ "$mode" = check ]; then
-  echo "::seira check os ok Debian is supported"
-  if [ -f "$BOX/disk-bad" ]; then echo "::seira check disk fix Free up 20 GB of disk space"; echo "::seira checks fix"; exit 1; fi
-  echo "::seira check disk ok Plenty of disk space"
-  if [ -f "$BOX/leak" ]; then echo "::seira check account ok $(cat "$BOX/leak")"; fi
-  if [ -f "$BOX/docker-bad" ]; then echo "::seira check docker-install fix Docker is not installed"; echo "::seira checks fix"; exit 1; fi
-  if [ -f "$BOX/untested" ]; then echo "::seira check os fix This server runs Rocky Linux 9"; echo "::seira check apparmor-install fix AppArmor's tools are missing"; echo "::seira checks fix"; exit 1; fi
-  if [ -f "$BOX/docker-broken" ]; then echo "::seira check docker fix Docker is stopped"; echo "::seira checks fix"; exit 1; fi
-  echo "::seira checks ok"
-  exit 0
-fi
-echo "::seira step docker start"
-echo "::seira step docker done"
-echo "::seira step signin start"
-tries=0
-while :; do
-  echo "::seira ask code $email"
-  IFS= read -r line
-  echo "$line" >> "$BOX/stdin.log"
-  tries=$((tries + 1))
-  [ "$line" = "code 00000000" ] && [ "$tries" -lt 3 ] || break
-done
-case "$line" in "code "[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) echo "::seira step signin fail The code was not accepted"; echo "::seira fail The code was not accepted"; exit 1;; esac
-echo "::seira step signin done"
-if [ -f "$BOX/image-fails" ]; then echo "::seira step image start"; echo "::seira step image fail Docker could not pull the image"; echo "::seira fail Docker could not pull the image"; exit 1; fi
-if [ -f "$BOX/drop" ]; then sleep 1; fi
-tunnel=c-0123456789abcdef0123456789abcdef.example.test
-[ -f "$BOX/plain-host" ] && tunnel=abc.example.test
-[ -f "$BOX/other-suffix" ] && tunnel=c-0123456789abcdef0123456789abcdef.other.test
-echo "::seira address https://$tunnel"
-echo "::seira step pair done"
-if [ -f "$BOX/other-origin" ]; then echo "::seira pair https://c-fedcba9876543210fedcba9876543210.example.test/pair#code=PAIR-CODE-1"
-else echo "::seira pair https://$tunnel/pair#code=PAIR-CODE-1"; fi
-echo "::seira done"
-`;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check, what, ms = 8_000) {
@@ -115,6 +57,7 @@ async function world(options = {}) {
   const accountKey = options.publicKey ? utils.parseKey(options.publicKey) : null;
   const server = new Server({ hostKeys: hostKeys.map((key) => key.private) }, (client) => {
     state.connections += 1;
+    if (state.refuse) { client.on("error", () => {}); client.end(); return; }
     state.clients.add(client);
     client.on("authentication", (ctx) => {
       state.authMethods.push(ctx.method);
@@ -152,7 +95,12 @@ async function world(options = {}) {
     address: `127.0.0.1:${port}`,
     fingerprint: fingerprint(hostBlob),
     folders: () => readdirSync(box).filter((name) => name.startsWith("seira-install.")),
-    async close() { for (const client of state.clients) client.end(); await new Promise((resolve) => server.close(resolve)); rmSync(root, { recursive: true, force: true }); },
+    async close() {
+      for (const folder of readdirSync(box).filter((name) => name.startsWith("seira-install."))) {
+        const pid = Number(existsSync(path.join(box, folder, "pid")) ? readFileSync(path.join(box, folder, "pid"), "utf8") : 0);
+        if (pid > 1) try { process.kill(-pid, "SIGKILL"); } catch { /* already ended */ }
+      }
+      for (const client of state.clients) client.end(); await new Promise((resolve) => server.close(resolve)); rmSync(root, { recursive: true, force: true }); },
   };
 }
 
@@ -471,18 +419,58 @@ test("a failed step shows the step and the installer's sentence, and Try again r
   } finally { await w.close(); }
 });
 
-test("a dropped connection is shown as a failure at the step that was running", async () => {
+const dropLinks = (w) => { for (const client of w.state.clients) { client.end(); client._sock?.destroy(); } };
+
+test("a dropped connection leaves the install running; the app connects again, goes on from the next line and finishes", async () => {
+  const w = await world({ password: "pw" });
+  try {
+    const h = harness(w, { reconnectGapMs: 50 });
+    await toChecks(w, h);
+    const done = h.session.install({});
+    await h.wait("askCode");
+    const before = w.state.connections;
+    dropLinks(w);
+    await until(() => h.events.some((event) => event.type === "link" && event.state === "back"), "the link to come back");
+    assert.equal(w.state.connections, before + 1);
+    assert.equal(h.session.sendCode("12345678"), true);
+    await done;
+    await h.wait("connected");
+    assert.equal(h.events.filter((event) => event.type === "askCode").length, 1);
+    assert.equal(h.events.some((event) => event.type === "failed"), false);
+    assert.equal(readFileSync(path.join(w.box, "runs.log"), "utf8").split("\n").filter((line) => line.includes("--account-email")).length, 1);
+    assert.deepEqual(h.events.filter((event) => event.type === "step").map((event) => `${event.id}:${event.state}`), ["docker:start", "docker:done", "signin:start", "signin:done", "pair:done"]);
+  } finally { await w.close(); }
+});
+
+test("a server that stays out of reach is shown as a failure at the step that was running", async () => {
+  const w = await world({ password: "pw" });
+  try {
+    const h = harness(w, { reconnectGapMs: 20, reconnectTries: 2 });
+    await toChecks(w, h);
+    void h.session.install({});
+    await h.wait("askCode");
+    w.state.refuse = true;
+    dropLinks(w);
+    const failed = await h.wait("failed");
+    assert.equal(failed.reason, "dropped");
+    assert.equal(failed.step, "signin");
+    assert.ok(h.events.some((event) => event.type === "link" && event.state === "lost"));
+  } finally { await w.close(); }
+});
+
+test("Cancel stops the install that runs apart from the connection", async () => {
   const w = await world({ password: "pw" });
   try {
     const h = harness(w);
     await toChecks(w, h);
     void h.session.install({});
     await h.wait("askCode");
-    for (const client of w.state.clients) client.end();
-    for (const client of w.state.clients) client._sock?.destroy();
-    const failed = await h.wait("failed");
-    assert.equal(failed.reason, "dropped");
-    assert.equal(failed.step, "signin");
+    const folder = w.folders()[0];
+    const pid = Number(readFileSync(path.join(w.box, folder, "pid"), "utf8"));
+    assert.ok(pid > 1);
+    await h.session.cancel();
+    const ended = () => { try { return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.startsWith("Z") ?? true; } catch { return true; } };
+    await until(ended, "the install to stop", 3_000);
   } finally { await w.close(); }
 });
 
@@ -595,7 +583,7 @@ test("the installer's lines are read as events and every other line is ignored",
   assert.deepEqual(parseSeiraLine("::seira pair https://a.test/pair#code=X"), { type: "pair", url: "https://a.test/pair#code=X" });
   assert.deepEqual(parseSeiraLine("::seira done"), { type: "done" });
   assert.deepEqual(parseSeiraLine("::seira fail No room"), { type: "fail", sentence: "No room" });
-  for (const line of ["hello", "::seira", "::seira unknown x", "::seira check disk maybe x", "code 12345678"]) assert.equal(parseSeiraLine(line), null, line);
+  for (const line of ["hello", "::seira", "::seira unknown x", "::seira check disk maybe x", "code 12345678", "::seira-exit 0"]) assert.equal(parseSeiraLine(line), null, line);
 });
 
 test("an address is read as host, host:port, [v6]:port or ssh://host", () => {

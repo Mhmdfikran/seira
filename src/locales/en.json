@@ -12982,6 +12982,7 @@
   "serverInstall.stopAsk.sub": "Closing now stops the installation partway. You can run it again later.",
   "serverInstall.stopAsk.keep": "Keep installing",
   "serverInstall.stopAsk.stop": "Stop and close",
+  "serverInstall.linkLost": "The connection to your server dropped. The installation keeps going there while {app} connects again.",
   "call.view.calling": "Calling…",
   "call.view.callWith": "Call with {name}",
   "call.view.open": "Open call with {name}",

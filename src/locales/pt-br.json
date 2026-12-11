@@ -12805,6 +12805,7 @@
   "serverInstall.stopAsk.sub": "Fechar agora para a instalação no meio. Você pode rodá-la de novo depois.",
   "serverInstall.stopAsk.keep": "Continuar instalando",
   "serverInstall.stopAsk.stop": "Parar e fechar",
+  "serverInstall.linkLost": "A conexão com o seu servidor caiu. A instalação continua lá enquanto o {app} se conecta de novo.",
   "call.view.calling": "Chamando…",
   "call.view.callWith": "Chamada com {name}",
   "call.view.open": "Abrir a chamada com {name}",
