@@ -4,6 +4,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/seira-bot/seira/main/deploy/install.sh | sudo sh -s -- --domain seira.example.com
 #   ... | sudo sh -s -- --tunnel --account-email you@example.com   no domain, no open port: served at your Seira account's address
+#   ... | sudo sh -s -- --tunnel --claim <command-token>      the same, signed in with the one-use command the Seira app shows
 #   ... | sudo sh -s -- --check --domain seira.example.com    only checks the server; changes nothing
 #   ... | sudo sh -s -- --uninstall                          stops the server; keeps your data
 #   ... | sudo sh -s -- --domain seira.example.com <code>     also connects the server to Seira with a one-time code
@@ -13,6 +14,7 @@
 # telemetry. The addresses it contacts are the ones the checks name: the image registries, Let's Encrypt, GitHub's
 # release list and this repository's files, and cloudflare.com/cdn-cgi/trace to learn this server's public address.
 # With --tunnel it also contacts your Seira account service and Cloudflare's tunnel edge, and not Let's Encrypt.
+# With --claim it also sends each progress line to Seira Cloud, for the app that made the command.
 set -eu
 
 settings() {
@@ -51,6 +53,15 @@ settings() {
   CLOUD_HOST=cloud.seira.bot
   # The first release whose server image has the tunnel mode of its launcher and `seira login --events`.
   TUNNEL_MIN_VERSION=0.1.186
+  # The first release whose image has `seira login --claim`.
+  CLAIM_MIN_VERSION=0.1.208
+  CLOUD_ORIGIN="${SEIRA_CLOUD_ORIGIN:-https://cloud.seira.bot}"
+  CLAIM_EVENTS_PATH=/api/cloud/install-claims/events
+  CLAIM_GIVEN=no
+  CLAIM_VALUE=""
+  CLAIM=""
+  CLAIM_KEY=""
+  CLAIM_FAILS=0
 
   # The names of an install made by Seira v0.1.174 to v0.1.181, which this installer moves to the layout above.
   LEGACY_PROJECT=openmausbot
@@ -116,6 +127,36 @@ event() {
   if [ "$EVENTS" = yes ]; then
     printf '::seira %s\n' "$(printf '%s' "$*" | tr '\n' ' ')"
   fi
+  if [ -n "$CLAIM" ]; then claim_send "$@"; fi
+}
+
+reporting() { [ "$EVENTS" = yes ] || [ -n "$CLAIM" ]; }
+
+# With --claim, the same line goes to Seira Cloud for the app that made the command: with the claim token until the
+# sign-in, with the event key after it. The header and the body reach curl on its standard input, so neither the token
+# nor the key is on a command line. A failed send never stops the install.
+claim_send() { # the words of the line, as event gets them
+  [ "$CLAIM_FAILS" -lt 3 ] || return 0
+  claim_kind=$1
+  if [ -n "$CLAIM_KEY" ]; then
+    claim_auth=$CLAIM_KEY
+  else
+    case "$claim_kind" in
+      check | checks | step | fail) claim_auth=$CLAIM ;;
+      *) return 0 ;;
+    esac
+  fi
+  claim_line=$(printf '::seira %s' "$*" | tr '\n' ' ' | tr -d '[:cntrl:]' | cut -c1-1000)
+  claim_json=$(printf '{"lines":["%s"]}' "$(printf '%s' "$claim_line" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')")
+  claim_status=0
+  printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\ndata = "%s"\n' "$claim_auth" \
+    "$(printf '%s' "$claim_json" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" |
+    curl -K - -fsS -o /dev/null --max-time 5 "$CLOUD_ORIGIN$CLAIM_EVENTS_PATH" >/dev/null 2>&1 || claim_status=$?
+  # Three sends in a row that never reached Seira Cloud stop the sends: each one would wait for its timeout.
+  case "$claim_status" in
+    6 | 7 | 28 | 35 | 52 | 56) CLAIM_FAILS=$((CLAIM_FAILS + 1)) ;;
+    *) CLAIM_FAILS=0 ;;
+  esac
 }
 
 step() { # id: a step of the install begins
@@ -129,7 +170,7 @@ step_done() {
 }
 
 fail() {
-  if [ "$EVENTS" = yes ]; then
+  if reporting; then
     if [ -n "$STEP" ]; then event step "$STEP" fail "$*"; fi
     event fail "$*"
   fi
@@ -161,12 +202,14 @@ command_line() { # what to run again, as the person ran it
 usage() {
   say "Usage: $(command_line '--domain seira.example.com')"
   say "       $(command_line '--tunnel --account-email you@example.com')   no domain and no open port: Seira's address for your account"
+  say "       $(command_line '--tunnel --claim TOKEN')   the same, signed in with the command the Seira app shows"
   say "       $(command_line '--check --domain seira.example.com')   only checks this server; changes nothing"
   say "       $(command_line '--uninstall')                        stops the server; keeps your data"
   say ""
   say "  --domain NAME      the name people will open, already pointing at this server"
   say "  --tunnel           serve at the address your Seira account gives this server, with no domain and no open port"
   say "  --account-email A  the email of your Seira account, which sends the code that signs this server in (with --tunnel)"
+  say "  --claim TOKEN      sign this server in with the one-use command the Seira app shows, with no emailed code (with --tunnel)"
   say "  --events           print one machine-readable ::seira line per check, step and question, for an app that runs this installer; its output holds a one-time sign-in link, so do not send it to a log"
   say "  --email ADDRESS    the first admin's email, so they can sign in with an emailed code (needs a mail server: SEIRA_SIGNIN_SMTP_URL in .env)"
   say "  --install-docker   install Docker with Docker's official script when it is missing, without asking"
@@ -175,6 +218,31 @@ usage() {
   say "  --dir PATH         where the install lives (default /opt/seira)"
   say "  --no-sandbox       do not prepare this server for the bots' sandbox (only for a server you alone sign in to)"
   say "  <code>             the one-time code Seira shows, to also connect this server to Seira (needs SEIRA_ADMIN_URL, the address of the service that gave the code)"
+}
+
+# What --claim must be, said before anything is changed. A wrong token is never printed and never sent.
+check_claim_option() {
+  [ "$CLAIM_GIVEN" = yes ] || return 0
+  claim_problem=""
+  claim_rest=${CLAIM_VALUE#sic_}
+  claim_host=${CLOUD_ORIGIN#*://}
+  if [ "$TUNNEL" != yes ]; then
+    claim_problem="--claim works only with --tunnel."
+  elif [ -n "$ACCOUNT_EMAIL" ]; then
+    claim_problem="--claim and --account-email cannot be used together: --claim signs in with the command from the Seira app."
+  elif [ "$claim_rest" = "$CLAIM_VALUE" ] || [ "${#claim_rest}" != 43 ]; then
+    claim_problem="That install command doesn't look right. Make a new one in the Seira app."
+  fi
+  case "$claim_rest" in *[!A-Za-z0-9_-]*) claim_problem="That install command doesn't look right. Make a new one in the Seira app." ;; esac
+  case "$CLOUD_ORIGIN" in
+    https://?* | http://127.0.0.1:[0-9]*) ;;
+    *) claim_problem="SEIRA_CLOUD_ORIGIN must be an https address." ;;
+  esac
+  case "$claim_host" in
+    */* | *[!A-Za-z0-9:._-]*) claim_problem="SEIRA_CLOUD_ORIGIN must be an https address." ;;
+  esac
+  if [ -n "$claim_problem" ]; then fail "$claim_problem"; fi
+  CLAIM=$CLAIM_VALUE
 }
 
 parse() {
@@ -188,9 +256,13 @@ parse() {
       --no-sandbox) SANDBOX=no ;;
       --tunnel) TUNNEL=yes ;;
       --events) EVENTS=yes ;;
-      --domain | --email | --dir | --account-email)
+      --domain | --email | --dir | --account-email | --claim)
         [ $# -ge 2 ] || fail "$1 needs a value. $(usage)"
         case "$1" in
+          --claim)
+            CLAIM_VALUE=$2
+            CLAIM_GIVEN=yes
+            ;;
           --domain) DOMAIN=$2 ;;
           --email) EMAIL=$2 ;;
           --account-email) ACCOUNT_EMAIL=$2 ;;
@@ -200,6 +272,10 @@ parse() {
             ;;
         esac
         shift
+        ;;
+      --claim=*)
+        CLAIM_VALUE=${1#--claim=}
+        CLAIM_GIVEN=yes
         ;;
       --domain=*) DOMAIN=${1#--domain=} ;;
       --email=*) EMAIL=${1#--email=} ;;
@@ -217,6 +293,7 @@ parse() {
     esac
     shift
   done
+  check_claim_option
   DOMAIN=$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')
   case "$DOMAIN" in
     "") ;;
@@ -764,13 +841,17 @@ tunnel_version_fix() { # version, like 0.1.185 or empty when unknown
   [ "$TUNNEL" = yes ] || return 1
   case "$1" in
     '')
-      fix "Installing without a domain needs Seira $TUNNEL_MIN_VERSION or newer, and the version of the newest image could not be read. Try again after the next release."
+      fix "Installing without a domain needs Seira $(if [ -n "$CLAIM" ]; then printf %s "$CLAIM_MIN_VERSION"; else printf %s "$TUNNEL_MIN_VERSION"; fi) or newer, and the version of the newest image could not be read. Try again after the next release."
       return 0
       ;;
     *[!0-9.]* | .* | *. | *..*) return 1 ;;
   esac
   if version_older "$1" "$TUNNEL_MIN_VERSION"; then
     fix "Installing without a domain needs Seira $TUNNEL_MIN_VERSION or newer, and the newest release is v$1. Try again after the next release."
+    return 0
+  fi
+  if [ -n "$CLAIM" ] && version_older "$1" "$CLAIM_MIN_VERSION"; then
+    fix "Signing in with the command from the Seira app needs Seira $CLAIM_MIN_VERSION or newer, and the newest release is v$1. Try again after the next release."
     return 0
   fi
   return 1
@@ -1506,9 +1587,33 @@ account_signed_in() {
   grep -q '"companionAccountEmail"' "$INSTALL_DIR/data/.seira/tunnel-account.json" 2>/dev/null
 }
 
+# The key that sends this install's progress to Seira Cloud after the sign-in. It stays in a file until the install is
+# done, so that running the command again goes on with the same progress.
+claim_keep_key() { # key
+  CLAIM_KEY=$1
+  mkdir -p "$INSTALL_DIR"
+  (umask 077 && printf '%s\n' "$1" >"$INSTALL_DIR/.claim-events")
+  chmod 600 "$INSTALL_DIR/.claim-events" 2>/dev/null || true
+}
+
+claim_load_key() {
+  [ -n "$CLAIM" ] || return 0
+  claim_saved=$(head -n 1 "$INSTALL_DIR/.claim-events" 2>/dev/null || true)
+  case "$claim_saved" in
+    sie_*) case "${claim_saved#sie_}" in *[!A-Za-z0-9_-]*) ;; *) [ "${#claim_saved}" = 47 ] && CLAIM_KEY=$claim_saved ;; esac ;;
+  esac
+  return 0
+}
+
 # The last error sentence `seira login` wrote, with anything that looks like a code taken out.
 login_problem() { # file
   tail -n 1 "$1" 2>/dev/null | sed 's/[0-9]\{8\}/********/g'
+}
+
+# The claim token is the first line of standard input, which is a pipe, so it is never in an argument. The container
+# prints "::seira claim-key KEY" on its standard output and its sentences on standard error.
+run_login_claim() {
+  compose run --rm --no-deps -T seira seira login --claim --events
 }
 
 run_login() { # the code is read from standard input with --events
@@ -1528,7 +1633,12 @@ sign_in_account() {
   if account_signed_in; then return 0; fi
   login_error=$(mktemp)
   login_ok=no
-  if [ "$EVENTS" = yes ]; then
+  if [ -n "$CLAIM" ]; then
+    say "Signing this server in to your Seira account with the command from the Seira app."
+    claim_said=$(printf 'claim %s\n' "$CLAIM" | run_login_claim 2>"$login_error") && login_ok=yes
+    claim_found=$(printf '%s\n' "$claim_said" | sed -n 's/^::seira claim-key \(sie_[A-Za-z0-9_-]\{43\}\)$/\1/p' | head -n 1)
+    if [ -n "$claim_found" ]; then claim_keep_key "$claim_found"; fi
+  elif [ "$EVENTS" = yes ]; then
     if run_login 2>"$login_error"; then login_ok=yes; fi
   else
     say "Signing this server in to your Seira account. Seira emails a code: type it when asked."
@@ -1540,7 +1650,7 @@ sign_in_account() {
     if account_signed_in; then return 0; fi
     reason="The sign-in did not finish."
   fi
-  if [ "$EVENTS" = yes ]; then fail "${reason:-Signing in to your Seira account did not work.}"; fi
+  if reporting; then fail "${reason:-Signing in to your Seira account did not work.}"; fi
   fail "Signing in to your Seira account did not work${reason:+: $reason}. Run this again to try once more."
 }
 
@@ -1833,12 +1943,16 @@ finish() {
   pair_command="cd $INSTALL_DIR && sudo docker compose exec seira seira pair --label \"First admin\""
   # Only to an app that asked for events, or to a terminal: in a log, the link would let whoever reads it sign in as the
   # admin until it is used or expires.
-  if [ "$EVENTS" = yes ]; then
+  if reporting; then
     step pair
     link=$(first_admin_link) || fail "The one-time sign-in link for the first admin could not be made. Make one on this server with: $pair_command"
     event pair "$(printf '%s\n' "$link" | sed -n 's/^ *Link  *//p' | head -n 1)"
     step_done
-    say "The one-time sign-in link for the first admin was handed to the app that runs this installer."
+    if [ -n "$CLAIM" ]; then
+      say "The one-time sign-in link for the first admin was sent to the Seira app."
+    else
+      say "The one-time sign-in link for the first admin was handed to the app that runs this installer."
+    fi
   elif [ -t 1 ] && link=$(first_admin_link); then
     say "To sign in as the first admin, open this one-time link in your browser. Anyone who has it can use it, once:"
     say "$link"
@@ -1865,6 +1979,7 @@ finish() {
   say ""
   say "Settings: $INSTALL_DIR/.env    Your data: $INSTALL_DIR/data    Run this command again to repair."
   event done
+  rm -f "$INSTALL_DIR/.claim-events"
 }
 
 # A rerun with neither --tunnel nor --domain keeps the mode the install already has.
@@ -1884,9 +1999,13 @@ run_install() {
     if [ -n "$ACCOUNT_EMAIL" ] && [ -n "$signed_as" ] && [ "$(printf '%s' "$ACCOUNT_EMAIL" | tr 'A-Z' 'a-z')" != "$(printf '%s' "$signed_as" | tr 'A-Z' 'a-z')" ]; then
       fail "This server is already signed in as $signed_as. Run this again with --account-email $signed_as, or without --account-email."
     fi
-  else
+  elif [ -z "$CLAIM" ]; then
     if [ "$EVENTS" = yes ] && [ -z "$ACCOUNT_EMAIL" ]; then fail "--account-email is needed to sign this server in to your Seira account."; fi
     if [ "$EVENTS" != yes ] && ! tty_available; then fail "Signing in to your Seira account needs a terminal to type the emailed code in. Run this in an SSH session, or add --events and send the code as a line like: code 12345678"; fi
+  fi
+  claim_load_key
+  if [ -n "$CLAIM" ] && account_signed_in && [ -z "$CLAIM_KEY" ]; then
+    say "This server is already signed in to a Seira account, so the command from the Seira app is not used."
   fi
   preflight
   if [ "$FAILED" != 0 ]; then

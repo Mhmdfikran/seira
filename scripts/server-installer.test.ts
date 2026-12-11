@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +26,8 @@ const OLD_IMAGE_ID = `sha256:${"e".repeat(64)}`;
 const OLD_DIGEST = `ghcr.io/seira-bot/seira@sha256:${"a".repeat(64)}`;
 const NEW_IMAGE_ID = `sha256:${"f".repeat(64)}`;
 const NEW_DIGEST = `ghcr.io/seira-bot/seira@sha256:${"b".repeat(64)}`;
+/** What the stand-in `seira login --claim` prints as the key for the install's progress events. */
+const CLAIM_EVENT_KEY = `sie_${"k".repeat(43)}`;
 
 /** A server that passes every check: Ubuntu 24.04, x86-64, 4 cores, 8 GB, 80 GB free, Docker 27, free ports, a domain that points here. */
 const HEALTHY = {
@@ -78,6 +80,7 @@ esac`,
   curl: `echo "curl $*" >> "$FAKE_LOG"
 blocked() { case " \${FAKE_BLOCKED:-} " in *" $1 "*) return 0 ;; esac; return 1; }
 case "$*" in
+  *"install-claims/events"*) exec /usr/bin/curl "$@" ;;
   *"-K - -fsSL"*) cat >> "$FAKE_LOG.stdin"
     case "$*" in
       */manifests/sha256:*) printf '%s' "\${FAKE_MANIFEST:-}" ;;
@@ -143,6 +146,14 @@ case "$*" in
     esac ;;
   "compose exec -T seira node dist-server/bot-box/box-check.js --public=none") echo "$FAKE_BOX_CHECK"; case "$FAKE_BOX_CHECK" in *'"failed":[]'*) ;; *) exit 1 ;; esac ;;
   "inspect --format {{.State.Health.Status}} c1") echo "$FAKE_HEALTH" ;;
+  "compose run --rm --no-deps -T seira seira login --claim"*)
+    read -r line || line=""
+    case "$line" in "claim sic_"*) ;; *) echo "No install command was given." >&2; exit 1 ;; esac
+    if [ -n "$FAKE_CLAIM_FAILS" ]; then echo "This install command was already used or has expired. Make a new one in the Seira app." >&2; exit 1; fi
+    mkdir -p "$SEIRA_INSTALL_DIR/data/.seira"
+    echo '{"companionAccountEmail":"owner@example.com"}' > "$SEIRA_INSTALL_DIR/data/.seira/tunnel-account.json"
+    echo "::seira claim-key ${CLAIM_EVENT_KEY}"
+    exit 0 ;;
   "compose run --rm --no-deps -T seira seira login"*)
     [ -z "$FAKE_LOGIN_REQUEST_FAILS" ] || { echo "could not send a sign-in code: the account service is down" >&2; exit 1; }
     email=$(printf '%s' "$*" | sed -n 's/.*--email \\([^ ]*\\).*/\\1/p')
@@ -1358,5 +1369,239 @@ describe.skipIf(!posix)("deploy/install.sh on a server installed before v0.1.182
     const result = run(["--check", "--domain", "seira.example.com"], { env: { ...HELD, FAKE_OLD_WHERE: "/srv/earlier" } });
     expect(result.status).toBe(1);
     expect(result.fixes).toContain("Port 80 is in use by an earlier Seira installed in /srv/earlier. To move that install to the current layout, run this again with --dir /srv/earlier.");
+  });
+});
+
+
+/** A stand-in for Seira Cloud's progress route, in its own process because the installer runs while the test waits. */
+const FAKE_CLOUD = `
+const http = require("node:http");
+const fs = require("node:fs");
+const [log, status] = process.argv.slice(1);
+const ALLOWED_BEFORE_SIGN_IN = new Set(["check", "checks", "step", "fail"]);
+const server = http.createServer((req, res) => {
+  let raw = "";
+  req.on("data", (chunk) => (raw += chunk));
+  req.on("end", () => {
+    const auth = /^Bearer (.+)$/.exec(req.headers.authorization || "")?.[1] || "";
+    let lines = [];
+    try { lines = JSON.parse(raw).lines; } catch {}
+    let answer = Number(status);
+    const bad = !Array.isArray(lines) || lines.length < 1 || lines.length > 20 || lines.some((line) => !/^::seira [a-z-]+( .*)?$/.test(line));
+    if (req.method !== "POST" || req.url !== "/api/cloud/install-claims/events" || req.headers["content-type"] !== "application/json") answer = 404;
+    else if (bad) answer = 400;
+    else if (auth.startsWith("sic_") && lines.some((line) => !ALLOWED_BEFORE_SIGN_IN.has(line.split(" ")[1]))) answer = 400;
+    else if (!auth.startsWith("sic_") && !auth.startsWith("sie_")) answer = 410;
+    fs.appendFileSync(log, JSON.stringify({ auth, lines: bad ? [] : lines, answer }) + "\\n");
+    res.writeHead(answer);
+    res.end();
+  });
+});
+server.listen(0, "127.0.0.1", () => console.log(server.address().port));
+`;
+
+describe.skipIf(!posix || !existsSync("/usr/bin/curl"))("deploy/install.sh --tunnel --claim", () => {
+  const CLAIM_TOKEN = `sic_${"Qz9_-".repeat(9).slice(0, 43)}`;
+  const BASE_ENV = {
+    FAKE_LOGIN_CODE: "48151623",
+    FAKE_RELEASE: "v0.1.208",
+    FAKE_TUNNEL_LOG: "tunnel: connecting…\ntunnel: live at https://c-0123456789abcdef0123456789abcdef.seira.run",
+    SEIRA_CONTROL_PLANE_URL: "https://accounts.example.test",
+  };
+  const ARGS = ["--tunnel", "--claim", CLAIM_TOKEN];
+  const eventLines = (output: string) => output.split("\n").filter((line) => line.startsWith("::seira "));
+  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)]));
+  const clouds: Array<{ kill(): boolean }> = [];
+  afterEach(() => {
+    for (const cloud of clouds.splice(0)) cloud.kill();
+  });
+
+  interface Sent { auth: string; lines: string[]; answer: number }
+  /** Starts the stand-in Cloud; `sent()` reads what it received, in order. */
+  async function cloud(status = 204) {
+    const dir = mkdtempSync(join(tmpdir(), "seira-fake-cloud-"));
+    dirs.push(dir);
+    const log = join(dir, "requests.jsonl");
+    writeFileSync(log, "");
+    const child = spawn(process.execPath, ["-e", FAKE_CLOUD, log, String(status)], { stdio: ["ignore", "pipe", "inherit"] });
+    clouds.push(child);
+    const port = await new Promise<number>((done, failed) => {
+      child.once("error", failed);
+      child.stdout.once("data", (chunk) => done(Number(String(chunk).trim())));
+    });
+    const sent = (): Sent[] => readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as Sent);
+    return { origin: `http://127.0.0.1:${port}`, sent };
+  }
+  const claimRun = (args: string[], origin: string, server: Server = {}, kept?: { dir: string }) =>
+    run(args, { ...server, env: { ...BASE_ENV, SEIRA_CLOUD_ORIGIN: origin, ...server.env } }, kept);
+
+  it("signs in with the claim, asks for no email code, and starts the server after the sign-in", async () => {
+    const fake = await cloud();
+    for (const args of [ARGS, ["--tunnel", `--claim=${CLAIM_TOKEN}`]]) {
+      const result = claimRun(args, fake.origin);
+      expect(result.status, result.all).toBe(0);
+      const login = result.docker.findIndex((call) => call === "docker compose run --rm --no-deps -T seira seira login --claim --events");
+      const up = result.docker.findIndex((call) => call === "docker compose up -d --remove-orphans");
+      expect(login).toBeGreaterThan(-1);
+      expect(up).toBeGreaterThan(login);
+      expect(result.docker.some((call) => call.includes("login --email"))).toBe(false);
+      expect(result.stdout).toContain("Signing this server in to your Seira account with the command from the Seira app.");
+      expect(result.all).not.toMatch(/emailed|email a code|type it when asked/i);
+      expect(eventLines(result.stdout)).toEqual([]);
+      expect(result.stdout).toContain("Seira is running at https://c-0123456789abcdef0123456789abcdef.seira.run");
+      expect(existsSync(join(result.install, ".claim-events"))).toBe(false);
+    }
+  });
+
+  it("works without a terminal, because no code is typed", async () => {
+    const fake = await cloud();
+    const result = claimRun(ARGS, fake.origin);
+    expect(result.status, result.all).toBe(0);
+    expect(result.stdout).not.toContain("needs a terminal");
+  });
+
+  it.each<[string, string[], string, Record<string, string>?]>([
+    ["no --tunnel", ["--claim", CLAIM_TOKEN], "--claim works only with --tunnel."],
+    ["--account-email", ["--tunnel", "--claim", CLAIM_TOKEN, "--account-email", "owner@example.com"], "--claim and --account-email cannot be used together"],
+    ["a token that is too short", ["--tunnel", "--claim", "sic_short"], "That install command doesn't look right. Make a new one in the Seira app."],
+    ["a token with another prefix", ["--tunnel", "--claim", `sie_${"a".repeat(43)}`], "That install command doesn't look right."],
+    ["a token that is too long", ["--tunnel", "--claim", `sic_${"a".repeat(44)}`], "That install command doesn't look right."],
+    ["a token with a bad character", ["--tunnel", "--claim", `sic_${"a".repeat(42)}!`], "That install command doesn't look right."],
+    ["an empty token", ["--tunnel", "--claim="], "That install command doesn't look right."],
+    ["no value", ["--tunnel", "--claim"], "--claim needs a value."],
+    ["a Cloud address that is not https", ["--tunnel", "--claim", CLAIM_TOKEN], "SEIRA_CLOUD_ORIGIN must be an https address.", { SEIRA_CLOUD_ORIGIN: "http://cloud.example.test" }],
+    ["a Cloud address with a path", ["--tunnel", "--claim", CLAIM_TOKEN], "SEIRA_CLOUD_ORIGIN must be an https address.", { SEIRA_CLOUD_ORIGIN: "https://cloud.example.test/x" }],
+  ])("stops with one sentence, before any change and before any send, for %s", async (_name, args, sentence, env) => {
+    const fake = await cloud();
+    const result = run(args, { env: { ...BASE_ENV, SEIRA_CLOUD_ORIGIN: fake.origin, ...env } });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(sentence);
+    expect(result.calls).toEqual([]);
+    expect(existsSync(result.install)).toBe(false);
+    expect(fake.sent()).toEqual([]);
+    for (const bad of args.filter((arg) => /^sic_|^sie_/.test(arg) || arg.startsWith("--claim="))) expect(result.all).not.toContain(bad.replace("--claim=", "") || "\u0000");
+  });
+
+  it("gives the token to the container only on standard input, and never prints or stores it", async () => {
+    const fake = await cloud();
+    const result = claimRun([...ARGS, "--events"], fake.origin);
+    expect(result.status, result.all).toBe(0);
+    expect(result.all).not.toContain(CLAIM_TOKEN);
+    expect(result.calls.join("\n")).not.toContain(CLAIM_TOKEN);
+    for (const file of files(result.dir)) expect(readFileSync(file, "utf8"), file).not.toContain(CLAIM_TOKEN);
+    expect(script).not.toMatch(/(compose|docker|curl)[^\n]*\$\{?CLAIM(_KEY)?\}?(?![A-Za-z_])/);
+    expect(script).not.toMatch(/(>|>>|tee)[^\n]*\$\{?CLAIM\}?(?![A-Za-z_])/);
+  });
+
+  it("never puts the event key on a command line, in output, or in a file that stays after the install", async () => {
+    const fake = await cloud();
+    const result = claimRun([...ARGS, "--events"], fake.origin);
+    expect(result.status, result.all).toBe(0);
+    expect(result.all).not.toContain(CLAIM_EVENT_KEY);
+    expect(result.calls.join("\n")).not.toContain(CLAIM_EVENT_KEY);
+    for (const file of files(result.dir)) expect(readFileSync(file, "utf8"), file).not.toContain(CLAIM_EVENT_KEY);
+  });
+
+  it("sends each ::seira line to Seira Cloud: the claim token before the sign-in, the event key after it", async () => {
+    const fake = await cloud();
+    const result = claimRun([...ARGS, "--events"], fake.origin);
+    expect(result.status, result.all).toBe(0);
+    const sent = fake.sent();
+    expect(sent.every((request) => request.answer === 204)).toBe(true);
+    expect(sent.flatMap((request) => request.lines)).toEqual(eventLines(result.stdout));
+    const firstKey = sent.findIndex((request) => request.auth === CLAIM_EVENT_KEY);
+    expect(firstKey).toBeGreaterThan(0);
+    expect(sent.slice(0, firstKey).every((request) => request.auth === CLAIM_TOKEN)).toBe(true);
+    expect(sent.slice(firstKey).every((request) => request.auth === CLAIM_EVENT_KEY)).toBe(true);
+    const kinds = (requests: Sent[]) => requests.flatMap((request) => request.lines).map((line) => line.split(" ")[1]);
+    expect(new Set(kinds(sent.slice(0, firstKey)))).toEqual(new Set(["check", "checks", "step"]));
+    expect(kinds(sent.slice(firstKey))).toEqual(expect.arrayContaining(["address", "pair", "done"]));
+    expect(sent.flatMap((request) => request.lines)).toContain("::seira step signin done");
+    expect(sent.slice(0, firstKey).flatMap((request) => request.lines)).toContain("::seira step signin start");
+    const pair = sent.flatMap((request) => request.lines).find((line) => line.startsWith("::seira pair "));
+    expect(pair).toBe("::seira pair https://c-0123456789abcdef0123456789abcdef.seira.run/pair#code=ZZZ");
+  });
+
+  it("sends the lines without --events too, and prints no ::seira line then", async () => {
+    const fake = await cloud();
+    const result = claimRun(ARGS, fake.origin);
+    expect(result.status, result.all).toBe(0);
+    expect(fake.sent().flatMap((request) => request.lines)).toContain("::seira done");
+    expect(eventLines(result.stdout)).toEqual([]);
+    expect(result.all).not.toContain("/pair#code=");
+    expect(result.stdout).toContain("The one-time sign-in link for the first admin was sent to the Seira app.");
+  });
+
+  it("sends the header and the body to curl on its standard input, with a fixed address on the command line", async () => {
+    const fake = await cloud();
+    const result = claimRun(ARGS, fake.origin);
+    const sends = result.calls.filter((call) => call.includes("install-claims/events"));
+    expect(sends.length).toBeGreaterThan(5);
+    for (const call of sends) expect(call).toBe(`curl -K - -fsS -o /dev/null --max-time 5 ${fake.origin}/api/cloud/install-claims/events`);
+  });
+
+  it("goes on when Seira Cloud answers with an error, or cannot be reached", async () => {
+    const failing = await cloud(500);
+    const refused = claimRun(ARGS, failing.origin);
+    expect(refused.status, refused.all).toBe(0);
+    expect(failing.sent().length).toBeGreaterThan(5);
+    const gone = claimRun(ARGS, "http://127.0.0.1:9");
+    expect(gone.status, gone.all).toBe(0);
+    expect(gone.calls.filter((call) => call.includes("install-claims/events")).length).toBeLessThanOrEqual(3);
+    expect(gone.stdout).toContain("Seira is running at");
+  });
+
+  it("stops with the sentence of the sign-in when the claim is refused, and reports it with the token", async () => {
+    const fake = await cloud();
+    const result = claimRun(ARGS, fake.origin, { env: { FAKE_CLAIM_FAILS: "1" } });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("This install command was already used or has expired. Make a new one in the Seira app.");
+    expect(result.docker.some((call) => call === "docker compose up -d --remove-orphans")).toBe(false);
+    const last = fake.sent().at(-1);
+    expect(last?.auth).toBe(CLAIM_TOKEN);
+    expect(last?.lines.at(-1)).toBe("::seira fail This install command was already used or has expired. Make a new one in the Seira app.");
+    expect(result.all).not.toContain(CLAIM_TOKEN);
+  });
+
+  it("keeps the event key in a private file until the install is done, and goes on with it when run again", async () => {
+    const fake = await cloud();
+    const first = claimRun(ARGS, fake.origin, { env: { FAKE_HEALTH: "starting", SEIRA_INSTALL_HEALTH_WAIT_S: "10" } });
+    expect(first.status).toBe(1);
+    const keyFile = join(first.install, ".claim-events");
+    expect(readFileSync(keyFile, "utf8")).toBe(`${CLAIM_EVENT_KEY}\n`);
+    expect(statSync(keyFile).mode & 0o777).toBe(0o600);
+    const before = fake.sent().length;
+    const again = claimRun(ARGS, fake.origin, {}, { dir: first.dir });
+    expect(again.status, again.all).toBe(0);
+    expect(again.docker.some((call) => call.includes(" login"))).toBe(false);
+    const resumed = fake.sent().slice(before);
+    expect(resumed.length).toBeGreaterThan(0);
+    expect(resumed.every((request) => request.auth === CLAIM_EVENT_KEY)).toBe(true);
+    expect(resumed.flatMap((request) => request.lines)).toContain("::seira done");
+    expect(existsSync(keyFile)).toBe(false);
+  });
+
+  it("stops with a fix sentence when the newest image is older than the first that has the claim sign-in", async () => {
+    const fake = await cloud();
+    const sentence = "Signing in with the command from the Seira app needs Seira 0.1.208 or newer, and the newest release is v0.1.207. Try again after the next release.";
+    const old = claimRun([...ARGS, "--events"], fake.origin, { env: { FAKE_RELEASE: "v0.1.207" } });
+    expect(old.status).toBe(1);
+    expect(old.fixes).toContain(sentence);
+    expect(eventLines(old.stdout)).toContain(`::seira check version fix ${sentence}`);
+    expect(old.docker.filter((call) => !READS.test(call))).toEqual([]);
+    expect(existsSync(old.install)).toBe(false);
+    expect(fake.sent().flatMap((request) => request.lines)).toContain(`::seira check version fix ${sentence}`);
+    expect(claimRun(["--check", ...ARGS], fake.origin, { env: { FAKE_RELEASE: "v0.1.208" } }).status).toBe(0);
+    expect(claimRun(["--check", ...ARGS], fake.origin, { env: { FAKE_RELEASE: "v0.2.0" } }).status).toBe(0);
+    const noClaim = run(["--check", "--tunnel"], { env: { ...BASE_ENV, FAKE_RELEASE: "v0.1.207" } });
+    expect(noClaim.status, noClaim.all).toBe(0);
+  });
+
+  it("does not use the command when the server is already signed in, and says so", async () => {
+    const fake = await cloud();
+    const result = claimRun(ARGS, fake.origin, { signedIn: true });
+    expect(result.status, result.all).toBe(0);
+    expect(result.docker.some((call) => call.includes(" login"))).toBe(false);
+    expect(result.stdout).toContain("This server is already signed in to a Seira account, so the command from the Seira app is not used.");
   });
 });

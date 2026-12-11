@@ -150,6 +150,9 @@ curl -fsSL https://raw.githubusercontent.com/seira-bot/seira/main/deploy/install
 cd /opt/seira && sudo docker compose exec seira seira pair   # Link https://<DOMAIN>/pair#code=…
 ```
 
+With `--tunnel --claim <token>` instead of `--domain`, the server signs in with the one-use command that the Seira app shows, and needs no domain
+([Deploy on a VPS](deploy-vps.md#quick-start-without-a-domain)).
+
 Add `--check` to only check the server. Running it again repairs;
 `sudo /opt/seira/update.sh` updates, with a copy of the data first;
 `--uninstall` stops the server and keeps your data. The checks, the files it

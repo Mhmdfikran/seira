@@ -8,13 +8,14 @@
 //   seira sessions [revoke <id>]
 //   seira status
 //   seira login [--email you@example.com] [--relay] [--events]
+//   seira login --claim                (reads `claim TOKEN` on standard input)
 //   seira logout
 //   seira run | send | wait | doctor | team apply | export | …
 //
 // This module only exports: seira.ts runs main(), so bundling this file into other entries never runs it twice.
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs"; import { homedir } from "node:os";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs"; import { homedir, hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
@@ -42,7 +43,7 @@ import { HEADLESS_VERB_NAMES, usage } from "./cli-usage.ts";
 import { normalizePhoneOrigin, phoneNotReadyLines, phonePairingInstructions, runPhoneSetup } from "./cli-phone-setup.ts";
 import { browserSignInLines, desktopOwnedRefusal, formatSessions, pairingBlock, RELAY_NOT_WITH_TUNNEL, relayPairingBlock, showRelayPairing } from "./cli-pairing.ts";
 import { cliCommand, cliPrefix } from "./cli-invocation.ts";
-import { CODE_ATTEMPTS, readCodeLine, stdinLoginEvents, type LoginEvents } from "./cli-login-events.ts";
+import { CODE_ATTEMPTS, readClaimLine, readCodeLine, stdinLoginEvents, type LoginEvents } from "./cli-login-events.ts";
 import { busyPortReachLines, checkReach, envPublicUrl, lanProblem, localLinkBase, noRouteLines, publicUrlProblem, reachLines, waitForReach, type Route } from "./cli-reach.ts";
 import { lanUrl } from "./lan-address.ts";
 import { restoreInProgress } from "./restore-progress.ts";
@@ -52,6 +53,8 @@ import { parseDuration } from "./headless/args.ts";
 import { signInFromEnv, type AppConfig } from "./config.ts";
 import { cleanupTunnelOrigin, controlPlaneProblem, createTunnelAccount, describeTunnelAccount, describeTunnelState, FLEET_CREDENTIAL_ENV, fleetCredential, startTunnel, type RunningTunnel } from "./tunnel.ts";
 import { planTunnel, type TunnelPlan } from "./cli-tunnel-plan.ts";
+import { cloudOriginFor } from "../electron/cloud-signin.mjs";
+import { CLAIM_TOKEN, installClaimMessage, redeemInstallClaim } from "../electron/install-claim-redeem.mjs";
 import { acceptedWireNames, sentWireName } from "../electron/phone-wire-names.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -82,6 +85,8 @@ export interface CliOptions {
   email?: string;
   /** `login --events`: the sign-in an installer drives. Standard output carries only `::seira ask code EMAIL` lines, and the code arrives on standard input as `code 12345678`. */
   events?: boolean;
+  /** `login --claim`: sign in with the one-use install command of the Seira app. The token arrives on standard input as `claim sic_…`, never as an argument. */
+  claim?: boolean;
   /** `browser install [--with-deps]` */
   browserAction?: "install" | "status";
   /** `fleet init|create|list|users|suspend|resume|delete|upgrade|agent` */
@@ -173,6 +178,8 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
       else if (arg === "--json") options.json = true;
       else if (arg === "--email") options.email = value();
       else if (options.command === "login" && arg === "--events") options.events = true;
+      else if (options.command === "login" && arg === "--claim") options.claim = true;
+      else if (options.command === "login" && (arg.startsWith("--claim=") || /^sic_/.test(arg))) return { error: "the install command is read from standard input, not from an argument" };
       else if (options.command === "sessions" && (arg === "revoke" || arg === "list")) { if (arg === "revoke") options.revoke = value(); }
       else if (options.command === "access" && !options.accessAction && (arg === "list" || arg === "add" || arg === "remove")) {
         options.accessAction = arg;
@@ -213,7 +220,8 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
   if (options.command === "service" && !options.serviceAction) return { error: "service needs one of: install [the same options as serve], uninstall" };
   if (options.domain && (options.tailscale || options.tunnel || options.publicUrl)) return { error: "--domain already gives the server its address; drop --tailscale, --tunnel and --public-url" };
   if (options.local && (options.tailscale || options.tunnel || options.publicUrl || options.lan || options.relay)) return { error: "--local cannot be combined with a remote-access option" };
-  if (options.events && !options.email) return { error: "--events needs --email" };
+  if (options.events && !options.email && !options.claim) return { error: "--events needs --email" };
+  if (options.claim && (options.email || options.relay)) return { error: "--claim signs in with the install command of the Seira app: drop --email and --relay" };
   if (options.command === "browser" && !options.browserAction) return { error: "browser needs an action: install or status" };
   if (options.command === "fleet") {
     if (!options.fleetAction) return { error: "fleet needs one of: init --domain HOST [--operator USER], create NAME --admin EMAIL, list, users NAME add|remove EMAIL, suspend NAME, resume NAME, delete NAME --yes, upgrade, agent" };
@@ -503,40 +511,76 @@ export async function runLogin(options: CliOptions, io: CliIo = defaultIo(), eve
   if (problem) { io.error(problem); return 1; }
   const existing = describeTunnelAccount(account.credentials.read());
   if (existing.address) io.log(`already signed in as ${existing.email ?? "?"} (${existing.address}); signing in again refreshes it`);
-  const email = (options.email ?? (events ? "" : await io.ask("Email for your Seira account: "))).trim();
-  if (!email) {
-    io.error(`an email address is needed: ${cliCommand("login --email you@example.com")}`);
-    return 1;
-  }
-  try {
-    await account.service.requestCode(email);
-  } catch (error) {
-    io.error(`could not send a sign-in code: ${message(error)}`);
-    return 1;
-  }
   let state;
-  if (events) {
-    for (let attempt = 1; attempt <= CODE_ATTEMPTS && !state; attempt += 1) {
-      events.ask(email);
-      const given = await readCodeLine(events);
-      if (given === null) {
-        io.error("No sign-in code was given.");
-        return 1;
-      }
-      try {
-        state = await account.service.verifyCode(email, given);
-      } catch (error) {
-        io.error(`sign-in failed: ${message(error)}`);
-      }
+  let email = "";
+  if (options.claim) {
+    if (!events) {
+      io.error("--claim reads the install command from standard input.");
+      return 1;
     }
-    if (!state) return 1;
-  } else {
-    const code = (await io.ask(`Enter the 8-digit code we emailed to ${email}: `)).trim();
+    const given = await readClaimLine(events);
+    if (given === null) {
+      io.error("No install command was given.");
+      return 1;
+    }
+    if (!CLAIM_TOKEN.test(given)) {
+      io.error("That install command does not look right. Make a new one in the Seira app.");
+      return 1;
+    }
+    let redeemed;
     try {
-      state = await account.service.verifyCode(email, code);
+      redeemed = await redeemInstallClaim({
+        origin: cloudOriginFor(process.env),
+        token: given,
+        identity: { deviceName: hostname(), platform: process.platform, appVersion: reportableServerVersion() },
+      });
+    } catch (error) {
+      io.error(installClaimMessage(error));
+      return 1;
+    }
+    events.claimKey?.(redeemed.eventKey);
+    email = redeemed.account.email;
+    try {
+      state = await account.service.verifyCode(email, null, { accountToken: redeemed.accessToken, user: redeemed.account });
     } catch (error) {
       io.error(`sign-in failed: ${message(error)}`);
       return 1;
+    }
+  } else {
+    email = (options.email ?? (events ? "" : await io.ask("Email for your Seira account: "))).trim();
+    if (!email) {
+      io.error(`an email address is needed: ${cliCommand("login --email you@example.com")}`);
+      return 1;
+    }
+    try {
+      await account.service.requestCode(email);
+    } catch (error) {
+      io.error(`could not send a sign-in code: ${message(error)}`);
+      return 1;
+    }
+    if (events) {
+      for (let attempt = 1; attempt <= CODE_ATTEMPTS && !state; attempt += 1) {
+        events.ask(email);
+        const given = await readCodeLine(events);
+        if (given === null) {
+          io.error("No sign-in code was given.");
+          return 1;
+        }
+        try {
+          state = await account.service.verifyCode(email, given);
+        } catch (error) {
+          io.error(`sign-in failed: ${message(error)}`);
+        }
+      }
+      if (!state) return 1;
+    } else {
+      const code = (await io.ask(`Enter the 8-digit code we emailed to ${email}: `)).trim();
+      try {
+        state = await account.service.verifyCode(email, code);
+      } catch (error) {
+        io.error(`sign-in failed: ${message(error)}`);
+        return 1;
+      }
     }
   }
   const signedIn = describeTunnelAccount(account.credentials.read());
@@ -984,7 +1028,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     case "status":
       return runStatus(options);
     case "login": {
-      if (!options.events) return runLogin(options);
+      if (!options.events && !options.claim) return runLogin(options);
       const events = stdinLoginEvents();
       try {
         return await runLogin(options, { log: (line) => console.error(line), error: (line) => console.error(line), ask: async () => "" }, events);
