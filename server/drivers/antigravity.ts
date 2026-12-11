@@ -72,7 +72,7 @@ function grantsFullAccess(fullAuto: boolean, approvalMode?: ApprovalMode): boole
 }
 
 /** The mode to send for this approval: the most permissive mode a session offers for Full access. Ask and Edits get a
- * mode only on a runtime release with checked evidence (#1239); every other case is null, which fails the turn. */
+ * mode only on a runtime release with checked evidence; every other case is null, which fails the turn. */
 export function antigravityPermissionMode(
   fullAuto: boolean, approvalMode: ApprovalMode | undefined, offered: readonly string[],
   version?: string | null, evidence?: readonly AntigravityApprovalEvidence[],

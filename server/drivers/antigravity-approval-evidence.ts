@@ -14,7 +14,7 @@ export interface AntigravityApprovalEvidence {
   evidence: string;
 }
 
-/** Add a row only after the recording or log exists for that exact release and level (#1239). A new runtime release
+/** Add a row only after the recording or log exists for that exact release and level. A new runtime release
  * has no row until someone checks it, so a turn on Ask or Edits stops before the prompt. */
 export const ANTIGRAVITY_APPROVAL_EVIDENCE: readonly AntigravityApprovalEvidence[] = [];
 
