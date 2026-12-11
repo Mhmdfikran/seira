@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { botDockBots, botDockFeed } from "./bot-dock";
+import { BOT_DOCK_RECENT_TEXT_MAX, BOT_DOCK_SEND_MAX, botDockBots, botDockFeed, botDockRecent, botDockSendFor } from "./bot-dock";
 
 const none = { viewerEmail: null, welcoming: null, order: [] as string[] };
 const ids = (bots: Array<{ id: string }>) => bots.map((bot) => bot.id);
@@ -47,7 +47,7 @@ describe("botDockBots", () => {
 
 describe("botDockFeed", () => {
   const labels = { dock: "Pinned bots", waiting: "Waiting", working: "Working", unread: "Unread" };
-  const base = { avatarUrl: null, color: null, working: false, waiting: false, unread: false };
+  const base = { avatarUrl: null, color: null, working: false, waiting: false, unread: false, placeholder: "", recent: [] };
 
   it("names each bot with its state for screen readers", () => {
     const feed = botDockFeed([{ ...base, id: "a", name: "Rhea", working: true, unread: true }, { ...base, id: "b", name: "Milo", waiting: true, working: true }], labels);
@@ -66,5 +66,35 @@ describe("botDockFeed", () => {
   it("drops bots with an unsafe id and keeps at most twelve", () => {
     const many = Array.from({ length: 14 }, (_, index) => ({ ...base, id: `b${index}`, name: `Bot ${index}` }));
     expect(botDockFeed([{ ...base, id: "a/b", name: "X" }, ...many], labels).bots.map((bot) => bot.id)).toEqual(many.slice(0, 12).map((bot) => bot.id));
+  });
+
+  it("adds the mini-chat labels only when given, and falls back to the name for the message box", () => {
+    const chat = { open: "Open chat", close: "Close", send: "Send", empty: "No messages yet" };
+    expect(botDockFeed([{ ...base, id: "a", name: "Rhea" }], labels)).not.toHaveProperty("chat");
+    const feed = botDockFeed([{ ...base, id: "a", name: "Rhea", recent: [{ role: "bot", text: "hi" }] }], labels, chat);
+    expect(feed.chat).toEqual(chat);
+    expect(feed.bots[0]).toMatchObject({ placeholder: "Rhea", recent: [{ role: "bot", text: "hi" }] });
+  });
+});
+
+describe("botDockRecent", () => {
+  it("keeps the last five text messages, oldest first, and clips long ones", () => {
+    const messages = [
+      ...Array.from({ length: 6 }, (_, index) => ({ role: index % 2 ? "bot" : "user", kind: "text", text: `m${index}` })),
+      { role: "bot", kind: "activity", text: "tool" }, { role: "bot", kind: "text", text: "   " }, { role: "bot", kind: "text", text: "x".repeat(BOT_DOCK_RECENT_TEXT_MAX + 50) },
+    ];
+    const recent = botDockRecent(messages);
+    expect(recent.map((entry) => entry.text.slice(0, 2))).toEqual(["m2", "m3", "m4", "m5", "xx"]);
+    expect(recent.at(-1)?.text).toHaveLength(BOT_DOCK_RECENT_TEXT_MAX);
+    expect(recent[0].role).toBe("user");
+  });
+});
+
+describe("botDockSendFor", () => {
+  it("accepts a trimmed text for a pinned bot and nothing else", () => {
+    expect(botDockSendFor({ botId: "a", text: "  hi  " }, ["a"])).toEqual({ botId: "a", text: "hi" });
+    for (const bad of [null, "hi", { botId: "b", text: "hi" }, { botId: "a", text: "  " }, { botId: "a", text: 3 }, { botId: "a", text: "x".repeat(BOT_DOCK_SEND_MAX + 1) }]) {
+      expect(botDockSendFor(bad, ["a"])).toBeNull();
+    }
   });
 });

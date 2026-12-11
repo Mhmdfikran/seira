@@ -22,7 +22,7 @@ if (process.argv.some(entry => entry.startsWith("--seira-glance-visor="))) {
   const { runGlanceVisorHost } = await import("./glance-visor-host.mjs");
   const { createBotDockWindow } = await import("./bot-dock.mjs");
   const { BrowserWindow, ipcMain, screen } = await import("electron");
-  void runGlanceVisorHost({ app, BrowserWindow, ipcMain, screen, flag: "--seira-bot-dock", createVisor: createBotDockWindow, actChannel: "bot-dock:open", sizeChannel: "bot-dock:size" });
+  void runGlanceVisorHost({ app, BrowserWindow, ipcMain, screen, flag: "--seira-bot-dock", createVisor: createBotDockWindow, actChannel: "bot-dock:act", sizeChannel: "bot-dock:size" });
 } else if (process.argv.some(entry => entry.startsWith(`${OLD_KEY_READER}=`))) {
   runOldKeyReader({ app, safeStorage });
 } else {

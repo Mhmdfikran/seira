@@ -8,7 +8,7 @@ const feed = (bots, extra = {}) => ({ version: 1, on: true, label: "Pinned bots"
 
 test("validDockFeed keeps a clean feed and turns off with on: false", () => {
   assert.deepEqual(validDockFeed(feed([bot("a", { unread: true, color: "#112233", avatarUrl: "/api/attachments/x1.png" })])).bots[0],
-    { ...bot("a"), unread: true, color: "#112233", avatarUrl: "/api/attachments/x1.png" });
+    { ...bot("a"), unread: true, color: "#112233", avatarUrl: "/api/attachments/x1.png", placeholder: "Bot a", recent: [] });
   assert.deepEqual(validDockFeed({ version: 1, on: false }), { version: 1, on: false, label: "", bots: [] });
 });
 
@@ -17,6 +17,8 @@ test("validDockFeed drops a feed with any bad field", () => {
     null, { version: 2, on: true }, feed([bot("a b")]), feed([bot("a"), bot("a")]), feed([bot("a", { name: "" })]),
     feed([bot("a", { avatarUrl: "https://elsewhere.test/a.png" })]), feed([bot("a", { color: "red" })]), feed([bot("a", { working: "yes" })]),
     feed(Array.from({ length: BOT_DOCK.maxBots + 1 }, (_, index) => bot(`b${index}`))), feed([], { label: "" }),
+    feed([bot("a", { recent: [{ role: "system", text: "x" }] })]), feed([bot("a", { recent: [{ role: "bot", text: "x".repeat(BOT_DOCK.recentText + 1) }] })]),
+    feed([bot("a", { recent: Array.from({ length: BOT_DOCK.recent + 1 }, () => ({ role: "bot", text: "x" })) })]), feed([bot("a")], { chat: { open: "Open chat" } }),
   ]) assert.equal(validDockFeed(bad), null);
 });
 
@@ -24,6 +26,8 @@ test("dockBounds sits flush with the right edge and centres its bots", () => {
   const display = { workArea: { x: 0, y: 30, width: 1920, height: 1050 } };
   assert.deepEqual(dockBounds(display, 3), { x: 1920 - BOT_DOCK.width, y: 30 + Math.round((1050 - 160) / 2), width: BOT_DOCK.width, height: 160 });
   assert.equal(dockBounds({ workArea: { x: 0, y: 0, width: 800, height: 100 } }, 12).height, 100);
+  const open = dockBounds(display, 3, true), width = BOT_DOCK.width + BOT_DOCK.gap + BOT_DOCK.panel;
+  assert.deepEqual(open, { x: 1920 - width, y: 30 + Math.round((1050 - BOT_DOCK.panelHeight) / 2), width, height: BOT_DOCK.panelHeight });
 });
 
 test("the dock page builds nodes from text and allows only data pictures", () => {
@@ -52,13 +56,16 @@ function harness({ isWayland = false, x11Available = false, createHelperDock = n
     isVisible() { return this.visible; }
     showInactive() { this.visible = true; }
     setBounds(bounds) { this.bounds = bounds; }
+    setFocusable(on) { this.focusable = on; }
+    focus() { this.focused = (this.focused ?? 0) + 1; }
   }
   const pageFrame = { url: "http://127.0.0.1:5000/" };
-  const page = Object.assign(new EventEmitter(), { mainFrame: pageFrame, isLoadingMainFrame: () => false, getURL: () => "http://127.0.0.1:5000/" });
+  const relayed = [];
+  const page = Object.assign(new EventEmitter(), { mainFrame: pageFrame, isLoadingMainFrame: () => false, getURL: () => "http://127.0.0.1:5000/", send: (name, value) => relayed.push([name, value]) });
   const mainWindow = Object.assign(new EventEmitter(), { webContents: page, isDestroyed: () => false, getBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }) });
   const dock = installBotDock({ ipcMain, screen, BrowserWindow, nativeImage: {}, fetch: async () => ({ ok: false }), getMainWindow: () => mainWindow, revealChat: (target) => revealed.push(target), isWayland, x11Available, createHelperDock });
   const fromPage = { sender: page, senderFrame: pageFrame };
-  return { dock, handlers, listeners, windows, revealed, fromPage, page };
+  return { dock, handlers, listeners, windows, revealed, fromPage, page, relayed };
 }
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -74,10 +81,41 @@ test("a feed from the main window shows the dock above other apps, and a click o
   assert.equal(win.visible, true);
   assert.equal(win.bounds.height, BOT_DOCK.pad * 2 + 2 * BOT_DOCK.item);
   const fromDock = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
-  assert.equal(await handlers.get("bot-dock:open")(fromDock, "b"), true);
-  assert.equal(await handlers.get("bot-dock:open")(fromDock, "zzz"), false);
-  assert.equal(await handlers.get("bot-dock:open")(fromPage, "a"), false);
+  assert.equal(await handlers.get("bot-dock:act")(fromDock, { kind: "toggle", botId: "b" }), true);
+  assert.equal(await handlers.get("bot-dock:act")(fromDock, { kind: "toggle", botId: "zzz" }), false);
+  assert.equal(await handlers.get("bot-dock:act")(fromDock, "b"), false);
+  assert.equal(await handlers.get("bot-dock:act")(fromPage, { kind: "toggle", botId: "a" }), false);
   assert.deepEqual(revealed, [{ botId: "b" }]);
+});
+
+const labels = { open: "Open chat", close: "Close", send: "Send", empty: "No messages yet" };
+
+test("with chat labels a click opens the mini chat beside the dock, and a send goes back to the page", async () => {
+  const { listeners, handlers, windows, revealed, fromPage, relayed } = harness();
+  listeners.get("bot-dock:feed")(fromPage, feed([bot("a", { placeholder: "Message Bot a", recent: [{ role: "user", text: "hi" }, { role: "bot", text: "hello" }] }), bot("b")], { chat: labels }));
+  await settle();
+  const [win] = windows, fromDock = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+  const act = (action) => handlers.get("bot-dock:act")(fromDock, action);
+  assert.equal(await act({ kind: "send", botId: "a", text: "too early" }), false);
+  assert.equal(await act({ kind: "toggle", botId: "a" }), true);
+  assert.equal(win.bounds.width, BOT_DOCK.width + BOT_DOCK.gap + BOT_DOCK.panel);
+  assert.equal(win.focusable, true);
+  assert.equal(win.focused, 1);
+  const view = JSON.parse(win.scripts.at(-1).slice("render(".length, -1));
+  assert.deepEqual(view.chat, { botId: "a", name: "Bot a", placeholder: "Message Bot a", recent: [{ role: "user", text: "hi" }, { role: "bot", text: "hello" }], labels });
+  assert.equal("recent" in view.bots[0], false);
+  assert.equal(await act({ kind: "send", botId: "a", text: "  ship it  " }), true);
+  assert.equal(await act({ kind: "send", botId: "b", text: "wrong bot" }), false);
+  assert.equal(await act({ kind: "send", botId: "a", text: "   " }), false);
+  assert.equal(await act({ kind: "send", botId: "a", text: "x".repeat(BOT_DOCK.sendMax + 1) }), false);
+  assert.deepEqual(relayed, [["bot-dock:send", { botId: "a", text: "ship it" }]]);
+  assert.equal(await act({ kind: "open", botId: "a" }), true);
+  assert.deepEqual(revealed, [{ botId: "a" }]);
+  assert.equal(win.bounds.width, BOT_DOCK.width);
+  assert.equal(win.focusable, false);
+  assert.equal(await act({ kind: "toggle", botId: "b" }), true);
+  listeners.get("bot-dock:feed")(fromPage, feed([bot("a")], { chat: labels }));
+  assert.equal(JSON.parse(win.scripts.at(-1).slice("render(".length, -1)).chat, null);
 });
 
 test("turning the dock off, or a navigation in the main window, closes it", async () => {
@@ -112,9 +150,9 @@ test("on Wayland with an X11 display the dock runs in the helper, and only a pin
   assert.equal(windows.length, 0);
   assert.equal(sent[0][0], "render");
   assert.deepEqual(sent[0][1].bots.map((entry) => [entry.id, entry.working, entry.picture]), [["a", true, null]]);
-  assert.equal(hooks.onAct("a"), true);
-  assert.equal(hooks.onAct("b"), false);
-  assert.equal(hooks.onAct({ botId: "a" }), false);
+  assert.equal(hooks.onAct({ kind: "toggle", botId: "a" }), true);
+  assert.equal(hooks.onAct({ kind: "toggle", botId: "b" }), false);
+  assert.equal(hooks.onAct("a"), false);
   assert.deepEqual(revealed, [{ botId: "a" }]);
   listeners.get("bot-dock:feed")(fromPage, { version: 1, on: false });
   assert.deepEqual(sent.at(-1), ["hide"]);

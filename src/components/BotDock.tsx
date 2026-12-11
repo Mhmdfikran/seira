@@ -1,12 +1,13 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "@/lib/cn";
-import { BOT_DOCK_WIDTH_CLASS, botDockBots, botDockFeed } from "@/lib/bot-dock";
+import { BOT_DOCK_WIDTH_CLASS, botDockBots, botDockFeed, botDockRecent, botDockSendFor } from "@/lib/bot-dock";
 import { botShowsUnread } from "@/lib/bot-unread";
 import { useViewerEmail, useWelcomingBot } from "@/lib/default-bot";
 import { t } from "@/lib/i18n";
 import { SEIRA_COLORS, stateForBot } from "@/lib/mascot";
 import { useBotDockPlace, usePinnedCircleOrder } from "@/lib/sidebar-preferences";
+import { randomUuid } from "@/lib/random-uuid";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { openBotRow, visibleMessages, type Bot } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -101,12 +102,27 @@ export function useFloatingBotDock(bots: Bot[], enabled: boolean): void {
     if (!enabled) return JSON.stringify({ version: 1, on: false, label: "", bots: [] });
     return JSON.stringify(botDockFeed(pinned.map((bot) => {
       const { waiting, working } = sidebarBotStatus(bot, pendingQueued);
-      return { id: bot.id, name: bot.name, avatarUrl: bot.avatarUrl ?? null, color: SEIRA_COLORS[bot.color as keyof typeof SEIRA_COLORS] ?? null, working, waiting, unread: botShowsUnread(bot) };
-    }), { dock: t("botDock.aria"), waiting: t("sidebar.preview.waiting"), working: t("chat.activity.working"), unread: t("task.unread") }));
+      return {
+        id: bot.id, name: bot.name, avatarUrl: bot.avatarUrl ?? null, color: SEIRA_COLORS[bot.color as keyof typeof SEIRA_COLORS] ?? null, working, waiting, unread: botShowsUnread(bot),
+        placeholder: t("composer.placeholder.bot", { name: bot.name }), recent: botDockRecent(visibleMessages({ messages: bot.messages ?? [], activeLeafId: bot.activeLeafId })),
+      };
+    }), { dock: t("botDock.aria"), waiting: t("sidebar.preview.waiting"), working: t("chat.activity.working"), unread: t("task.unread") },
+    { open: t("glance.openChat"), close: t("common.close"), send: t("chat.send"), empty: t("sidebar.preview.noMessages") }));
   }, [enabled, pinned, pendingQueued]);
   useEffect(() => {
     if (!bridge || json === sent.current || (!enabled && !sent.current)) return;
     const timer = setTimeout(() => { sent.current = json; bridge.feed(JSON.parse(json)); }, BOT_DOCK_SEND_DELAY_MS);
     return () => clearTimeout(timer);
   }, [bridge, json, enabled]);
+  const dispatch = useStoreDispatch();
+  const latest = useRef(pinned);
+  latest.current = pinned;
+  useEffect(() => {
+    if (!bridge?.onSend || !enabled) return;
+    return bridge.onSend((raw) => {
+      const send = botDockSendFor(raw, latest.current.map((bot) => bot.id));
+      const bot = send && latest.current.find((entry) => entry.id === send.botId);
+      if (send && bot) dispatch({ type: "send", botId: bot.id, text: send.text, threadId: bot.threadId, sendId: randomUuid() });
+    });
+  }, [bridge, enabled, dispatch]);
 }

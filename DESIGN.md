@@ -73,6 +73,8 @@ where they belong instead of adding new places.
   A seventh (2026-12-11): **Pinned bots on the right** in Settings → Appearance → Look.
   It is off by default and is the only control of the right-hand dock of pinned bots. Its Position choice (above other
   apps, the default where the app can keep a window on top, or in the window) shows only while the dock is on.
+  Above other apps, a click opens a mini chat beside the dock with the last five text messages and a message box;
+  "Open chat" raises the main window on that bot.
 - **Glance is the one place outside the window** (2026-11-23). It is a small
   visor at the top centre of the screen in the desktop app. On Linux Wayland
   the visor shows through a small X11 (XWayland) helper process, because a
@@ -85,7 +87,10 @@ where they belong instead of adding new places.
   the whole text of what the approval covers, as the Inbox shows it, is in
   view without scrolling. It is not
   a new ask: it shows the same card. Don't add other surfaces outside the
-  window.
+  window. The one exception (2026-12-11) is the pinned-bot dock above other
+  apps: off by default, it opens nothing by itself, and it takes keyboard
+  focus only while the person has its mini chat open. On Wayland it uses the
+  same X11 helper as Glance.
 - **No new asks.** No new permission asks, approval cards, confirm dialogs,
   nags or waits that interrupt the person, and no default below Full access.
   A bot gets on with the work; a change that needs undoing gets **Undo**.

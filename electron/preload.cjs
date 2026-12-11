@@ -860,6 +860,12 @@ const bridge = {
   botDock: {
     supported: () => ipcRenderer.invoke("bot-dock:supported"),
     feed: (feed) => { try { ipcRenderer.send("bot-dock:feed", feed); } catch {} },
+    onSend: (listener) => {
+      if (typeof listener !== "function") return () => {};
+      const relay = (_event, send) => listener(send);
+      ipcRenderer.on("bot-dock:send", relay);
+      return () => ipcRenderer.removeListener("bot-dock:send", relay);
+    },
   },
   glance: {
     feed: (feed) => { try { ipcRenderer.send("glance:feed", feed); } catch {} },

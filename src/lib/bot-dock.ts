@@ -23,6 +23,21 @@ export interface BotDockFeedBot {
   working: boolean;
   waiting: boolean;
   unread: boolean;
+  /** The mini chat: what the message box shows, and the last text messages of the open thread, oldest first. */
+  placeholder: string;
+  recent: BotDockRecent[];
+}
+
+export interface BotDockRecent {
+  role: "bot" | "user";
+  text: string;
+}
+
+export interface BotDockChatLabels {
+  open: string;
+  close: string;
+  send: string;
+  empty: string;
 }
 
 export interface BotDockFeed {
@@ -30,19 +45,51 @@ export interface BotDockFeed {
   on: boolean;
   label: string;
   bots: BotDockFeedBot[];
+  chat?: BotDockChatLabels;
+}
+
+/** A send typed in the mini chat, which main passes back to the page. */
+export interface BotDockSend {
+  botId: string;
+  text: string;
 }
 
 export const BOT_DOCK_FEED_LIMIT = 12;
+export const BOT_DOCK_RECENT_LIMIT = 5;
+export const BOT_DOCK_RECENT_TEXT_MAX = 600;
+export const BOT_DOCK_SEND_MAX = 4000;
 const AVATAR = /^\/api\/attachments\/[A-Za-z0-9_-]+\.(?:png|jpe?g|gif|webp)$/;
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const clip = (value: string, max: number) => (value.length > max ? value.slice(0, max) : value);
 
-export function botDockFeed(bots: readonly Omit<BotDockFeedBot, "aria">[], labels: { dock: string; waiting: string; working: string; unread: string }): BotDockFeed {
+/** The last text messages of a thread, for the mini chat. Cards, tools and empty turns are left out. */
+export function botDockRecent(messages: readonly { role: string; kind: string; text?: string }[]): BotDockRecent[] {
+  const recent: BotDockRecent[] = [];
+  for (let index = messages.length - 1; index >= 0 && recent.length < BOT_DOCK_RECENT_LIMIT; index--) {
+    const message = messages[index];
+    const text = message.kind === "text" ? message.text?.trim() : "";
+    if (!text || (message.role !== "bot" && message.role !== "user")) continue;
+    recent.unshift({ role: message.role, text: clip(text, BOT_DOCK_RECENT_TEXT_MAX) });
+  }
+  return recent;
+}
+
+/** True for a mini-chat send the page should act on: a pinned bot and a text within the limit. */
+export function botDockSendFor(value: unknown, pinned: readonly string[]): BotDockSend | null {
+  if (!value || typeof value !== "object") return null;
+  const { botId, text } = value as Record<string, unknown>;
+  if (typeof botId !== "string" || !pinned.includes(botId) || typeof text !== "string") return null;
+  const clean = text.trim();
+  return clean && clean.length <= BOT_DOCK_SEND_MAX ? { botId, text: clean } : null;
+}
+
+export function botDockFeed(bots: readonly Omit<BotDockFeedBot, "aria">[], labels: { dock: string; waiting: string; working: string; unread: string }, chat?: BotDockChatLabels): BotDockFeed {
   return {
     version: 1,
     on: true,
     label: labels.dock,
+    ...(chat ? { chat } : {}),
     bots: bots.filter((bot) => ID.test(bot.id) && bot.name.trim()).slice(0, BOT_DOCK_FEED_LIMIT).map((bot) => ({
       id: bot.id,
       name: clip(bot.name.trim(), 80),
@@ -52,6 +99,8 @@ export function botDockFeed(bots: readonly Omit<BotDockFeedBot, "aria">[], label
       working: bot.working,
       waiting: bot.waiting,
       unread: bot.unread,
+      placeholder: clip(bot.placeholder.trim(), 160) || clip(bot.name.trim(), 80),
+      recent: bot.recent.slice(-BOT_DOCK_RECENT_LIMIT).map((entry) => ({ role: entry.role, text: clip(entry.text, BOT_DOCK_RECENT_TEXT_MAX) })),
     })),
   };
 }

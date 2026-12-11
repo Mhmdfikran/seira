@@ -270,7 +270,7 @@ export const APP_FEATURES: readonly AppFeature[] = [
     id: "bot-dock",
     name: "Pinned bots on the right",
     place: "Settings → Appearance → Look → Pinned bots on the right, then Position",
-    does: "Off by default. Shows your pinned bots at the right edge, with a mark for work or unread; a click opens the chat. In the desktop app it stays above other apps; Position can keep it in the window. Kept on this device.",
+    does: "Off by default. Shows your pinned bots at the right edge, with a mark for work or unread. In the desktop app it stays above other apps, and a click opens a mini chat beside it; Position can keep it in the window. Kept on this device.",
   },
   {
     id: "ai-engines",

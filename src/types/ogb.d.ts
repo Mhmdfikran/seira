@@ -163,6 +163,8 @@ const __APP_VERSION__: string;
       botDock?: {
         supported(): Promise<boolean>;
         feed(feed: import("../lib/bot-dock").BotDockFeed): void;
+        /** A text typed in the dock's mini chat. Returns a function that stops listening. */
+        onSend?(listener: (send: unknown) => void): () => void;
       };
       glance?: {
         feed(feed: import("../../shared/glance").GlanceFeed): void;

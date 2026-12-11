@@ -129,3 +129,24 @@ describe("the pinned bot dock", () => {
     expect(dock()!.className).toContain("border-s-");
   });
 });
+
+describe("useFloatingBotDock", () => {
+  it("sends the pinned bots with their last messages, and sends a mini-chat text only for a pinned bot", async () => {
+    const { useFloatingBotDock } = await import("./BotDock");
+    let listener: ((send: unknown) => void) | null = null;
+    const feeds: unknown[] = [];
+    const ogb = (window as unknown as { ogb?: unknown }).ogb;
+    (window as unknown as { ogb: unknown }).ogb = { botDock: { supported: async () => true, feed: (feed: unknown) => feeds.push(feed), onSend: (next: (send: unknown) => void) => { listener = next; return () => { listener = null; }; } } };
+    const bots = [bot("atlas", "Atlas", { messages: [{ id: "m1", role: "user", kind: "text", text: "hi" }, { id: "m2", role: "bot", kind: "text", text: "hello" }] } as Partial<Bot>), bot("milo", "Milo", { pinned: false })];
+    function Probe() { useFloatingBotDock(bots, true); return null; }
+    dispatch.mockClear();
+    const value = { state: state(bots), dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
+    flushSync(() => root.render(createElement(BotEditorStore, { value, children: createElement(Probe) })));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(feeds.at(-1)).toMatchObject({ on: true, chat: { send: t("chat.send") }, bots: [{ id: "atlas", recent: [{ role: "user", text: "hi" }, { role: "bot", text: "hello" }] }] });
+    listener!({ botId: "atlas", text: "  ship it  " });
+    listener!({ botId: "milo", text: "not pinned" });
+    expect(dispatch.mock.calls.map(([action]) => action)).toEqual([expect.objectContaining({ type: "send", botId: "atlas", text: "ship it", threadId: "atlas-main" })]);
+    (window as unknown as { ogb: unknown }).ogb = ogb;
+  });
+});
