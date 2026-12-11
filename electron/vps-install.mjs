@@ -154,7 +154,7 @@ function tunnelSuffix() {
   return given ? (given.startsWith(".") ? given : `.${given}`) : ".seira.run";
 }
 
-function pairingLink(url, addressUrl) {
+export function pairingLink(url, addressUrl) {
   try {
     const text = String(url).trim();
     const parsed = new URL(text), announced = new URL(String(addressUrl).trim());

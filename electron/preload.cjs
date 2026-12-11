@@ -519,6 +519,13 @@ const bridge = {
     createPlans: token => ipcRenderer.invoke("server-install:create-plans", token),
     create: request => ipcRenderer.invoke("server-install:create", request),
     removeServer: () => ipcRenderer.invoke("server-install:remove-server"),
+    claimStart: () => ipcRenderer.invoke("server-install:claim-start"),
+    claimCancel: () => ipcRenderer.invoke("server-install:claim-cancel"),
+    onClaimEvent: cb => {
+      const handler = (_event, message) => cb(message);
+      ipcRenderer.on("server-install:claim-event", handler);
+      return () => ipcRenderer.removeListener("server-install:claim-event", handler);
+    },
     cancel: () => ipcRenderer.invoke("server-install:cancel"),
     onEvent: cb => {
       const handler = (_event, message) => cb(message);
