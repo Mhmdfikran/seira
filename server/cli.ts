@@ -179,7 +179,7 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env):
       else if (arg === "--email") options.email = value();
       else if (options.command === "login" && arg === "--events") options.events = true;
       else if (options.command === "login" && arg === "--claim") options.claim = true;
-      else if (options.command === "login" && (arg.startsWith("--claim=") || /^sic_/.test(arg))) return { error: "the install command is read from standard input, not from an argument" };
+      else if (options.command === "login" && (arg.startsWith("--claim=") || arg.startsWith("sic_"))) return { error: "the install command is read from standard input, not from an argument" };
       else if (options.command === "sessions" && (arg === "revoke" || arg === "list")) { if (arg === "revoke") options.revoke = value(); }
       else if (options.command === "access" && !options.accessAction && (arg === "list" || arg === "add" || arg === "remove")) {
         options.accessAction = arg;
