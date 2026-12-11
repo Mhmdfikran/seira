@@ -1,0 +1,151 @@
+// "Create a server for me" against a fake provider API, and its install against the fake SSH server of the flow tests.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { cloudInit, createCloudRun, CreateFailure, hetzner, makeKeyPair } from "./vps-create.mjs";
+import { createInstallSession } from "./vps-install.mjs";
+import { createSavedHosts } from "./vps-install-hosts.mjs";
+import { until, world } from "./vps-install.test.fixture.mjs";
+
+const json = (status, body) => new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const price = (location, gross) => ({ location, price_monthly: { gross } });
+
+test("plans keep only the types that meet the installer's needs, cheapest first, with the locations that offer them", async () => {
+  const seen = [];
+  const api = hetzner({ token: "t".repeat(64), base: "https://api.test/v1", fetchImpl: async (url, init) => {
+    seen.push({ url, auth: init.headers.authorization });
+    if (url.includes("/server_types")) return json(200, { server_types: [
+      { name: "tiny", cores: 1, memory: 2, disk: 20, architecture: "x86", prices: [price("fsn1", "4.00")] },
+      { name: "old", cores: 2, memory: 4, disk: 40, architecture: "x86", deprecation: { announced: "2026-01-01" }, prices: [price("fsn1", "3.00")] },
+      { name: "big", cores: 4, memory: 8, disk: 80, architecture: "x86", prices: [price("fsn1", "9.00"), price("ash", "10.00")] },
+      { name: "arm", cores: 2, memory: 4, disk: 40, architecture: "arm", prices: [price("fsn1", "4.50")] },
+    ] });
+    return json(200, { locations: [{ name: "fsn1", city: "Falkenstein", country: "DE" }, { name: "ash", city: "Ashburn", country: "US" }, { name: "sin", city: "Singapore", country: "SG" }] });
+  } });
+  const plans = await api.plans();
+  assert.deepEqual(plans.plans.map((plan) => plan.name), ["arm", "big"]);
+  assert.equal(plans.plans[0].architecture, "arm");
+  assert.deepEqual(plans.plans[1].prices, { fsn1: "9.00", ash: "10.00" });
+  assert.deepEqual(plans.locations.map((place) => place.name), ["fsn1", "ash"]);
+  assert.ok(seen.every((call) => call.auth === `Bearer ${"t".repeat(64)}`));
+});
+
+test("provider errors come back as reasons the page words itself", async () => {
+  const answer = (status, code) => hetzner({ token: "x", fetchImpl: async () => json(status, { error: { code, message: "no" } }) });
+  const reason = async (api) => { try { await api.plans(); } catch (error) { assert.ok(error instanceof CreateFailure); return error.reason; } return null; };
+  assert.equal(await reason(answer(401, "unauthorized")), "token");
+  assert.equal(await reason(answer(403, "forbidden")), "tokenReadOnly");
+  assert.equal(await reason(answer(403, "resource_limit_exceeded")), "tokenReadOnly");
+  assert.equal(await reason(answer(422, "resource_limit_exceeded")), "limit");
+  assert.equal(await reason(hetzner({ token: "x", fetchImpl: async () => { throw new Error("offline"); } })), "providerUnreachable");
+});
+
+test("cloud-init gives the new server the host key made here and no other", () => {
+  const key = makeKeyPair();
+  const text = cloudInit(key);
+  assert.match(text, /^#cloud-config\nssh_deletekeys: true\nssh_genkeytypes: \[\]\n/);
+  assert.ok(text.includes(`  ed25519_public: ${key.publicKey.trim()}`));
+  assert.ok(text.includes(`    ${key.privateKey.trim().split("\n")[1]}`));
+  assert.match(key.fingerprint, /^SHA256:/);
+});
+
+function fakeApi(overrides = {}) {
+  const calls = [];
+  return { calls, api: {
+    addKey: async (name, publicKey) => { calls.push(["addKey", name, publicKey.split(" ")[0]]); return 11; },
+    removeKey: async (id) => { calls.push(["removeKey", id]); },
+    createServer: async (options) => { calls.push(["createServer", options.plan, options.location, options.keyId]); return { id: 22, name: options.name }; },
+    server: async () => ({ status: "running", ip: "127.0.0.1" }),
+    removeServer: async (id) => { calls.push(["removeServer", id]); },
+    ...overrides,
+  } };
+}
+
+async function cloudWorld(hostKey = makeKeyPair()) {
+  const access = makeKeyPair();
+  const w = await world({ login: "root", publicKey: access.publicKey, hostKeyPair: { private: hostKey.privateKey, public: hostKey.publicKey } });
+  return { w, access, hostKey };
+}
+
+function run(w, keys, api, extra = {}) {
+  const events = [];
+  const sessions = [];
+  const cloud = createCloudRun({
+    api, emit: (event) => events.push(event), sshPort: w.port, pollMs: 20, waitMs: 3_000, keyPairs: () => keys,
+    startInstall: (request, onEvent) => {
+      const session = createInstallSession({ installer: w.installer, savedHosts: createSavedHosts({ dir: w.dataDir }), knownHostsFile: w.knownHosts, agent: null,
+        addServer: async () => ({ outcome: "connected" }), emit: (event) => { if (onEvent(event)) events.push(event); } });
+      sessions.push(session);
+      void session.start(request);
+      return session;
+    },
+    ...extra,
+  });
+  return { cloud, events, sessions };
+}
+
+test("a created server is reached with its own host key, without a question, and runs the checks", async () => {
+  const { w, access, hostKey } = await cloudWorld();
+  try {
+    const { api, calls } = fakeApi();
+    const r = run(w, [access, hostKey], api);
+    void r.cloud.start({ plan: "cx23", location: "fsn1", email: "me@example.com" });
+    await until(() => r.events.find((event) => event.type === "checks"), () => JSON.stringify(r.events));
+    assert.deepEqual(r.events.filter((event) => event.type === "phase").map((event) => event.phase).slice(0, 3), ["creating", "booting", "connecting"]);
+    assert.equal(r.events.some((event) => event.type === "hostKey"), false);
+    assert.equal(r.events.find((event) => event.type === "created").server, r.cloud.serverName());
+    assert.deepEqual(calls.map((call) => call[0]), ["addKey", "createServer", "removeKey"]);
+    assert.deepEqual(calls[1].slice(1), ["cx23", "fsn1", 11]);
+    await r.cloud.cancel();
+    assert.equal(calls.some((call) => call[0] === "removeServer"), false);
+  } finally { await w.close(); }
+});
+
+test("a server whose host key is not the one made here is never trusted", async () => {
+  const { w, access } = await cloudWorld();
+  try {
+    const { api } = fakeApi();
+    const r = run(w, [access, makeKeyPair()], api, { tries: 2 });
+    void r.cloud.start({ plan: "cx23", location: "fsn1", email: "me@example.com" });
+    const failed = await until(() => r.events.find((event) => event.type === "failed"), "a failure");
+    assert.equal(failed.reason, "hostKeyChanged");
+    assert.equal(r.sessions.length, 2);
+    assert.equal(r.events.some((event) => event.type === "checks"), false);
+  } finally { await w.close(); }
+});
+
+test("Cancel while the server boots removes the server again", async () => {
+  const { w, access, hostKey } = await cloudWorld();
+  try {
+    const { api, calls } = fakeApi({ server: async () => ({ status: "initializing", ip: null }) });
+    const r = run(w, [access, hostKey], api);
+    void r.cloud.start({ plan: "cx23", location: "fsn1", email: "me@example.com" });
+    await until(() => r.events.find((event) => event.type === "phase" && event.phase === "booting"), "booting");
+    await r.cloud.cancel();
+    assert.deepEqual(calls.at(-1), ["removeServer", 22]);
+  } finally { await w.close(); }
+});
+
+test("a provider refusal names the reason, and the one-time key is still removed", async () => {
+  const { w, access, hostKey } = await cloudWorld();
+  try {
+    const { api, calls } = fakeApi({ createServer: async () => { throw new CreateFailure("limit"); } });
+    const r = run(w, [access, hostKey], api);
+    await r.cloud.start({ plan: "cx23", location: "fsn1", email: "me@example.com" });
+    assert.equal(r.events.at(-1).reason, "create.limit");
+    assert.deepEqual(calls.map((call) => call[0]), ["addKey", "removeKey"]);
+  } finally { await w.close(); }
+});
+
+test("a server that never boots fails with the server's name so the person can remove it", async () => {
+  const { w, access, hostKey } = await cloudWorld();
+  try {
+    const { api, calls } = fakeApi({ server: async () => ({ status: "initializing", ip: null }) });
+    const r = run(w, [access, hostKey], api, { waitMs: 100 });
+    await r.cloud.start({ plan: "cx23", location: "fsn1", email: "me@example.com" });
+    const failed = r.events.at(-1);
+    assert.equal(failed.reason, "create.bootTimeout");
+    assert.equal(failed.server, r.cloud.serverName());
+    assert.equal(await r.cloud.removeServer(), true);
+    assert.deepEqual(calls.at(-1), ["removeServer", 22]);
+  } finally { await w.close(); }
+});

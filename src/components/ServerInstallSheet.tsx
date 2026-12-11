@@ -4,12 +4,13 @@ import type { ServerInstallEvent } from "@/types/ogb";
 import { productName } from "@/lib/brand";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
+import { ServerCreateForm } from "./ServerCreateForm";
 import { ACTIONS, BackLink, Checklist, FIELD, Heading, LINK, PRIMARY_WIDE, QUIET_WIDE, type StepState } from "./cloud-buy/parts";
 
 type Method = "password" | "key" | "agent";
 type Check = { id: string; level: "ok" | "fix" | "note"; sentence: string };
 type Step = { id: string; state: "now" | "done"; sentence: string | null };
-type Failed = { reason: string; step: string | null; sentence: string | null; source: "saved" | "system" | "both" | null };
+type Failed = { reason: string; step: string | null; sentence: string | null; source: "saved" | "system" | "both" | null; server?: string | null };
 type Screen =
   | { name: "form" }
   | { name: "working"; phase: string }
@@ -21,6 +22,7 @@ type Screen =
 const PHASE_KEY: Record<string, LocaleKey> = {
   connecting: "serverInstall.phase.connecting", rights: "serverInstall.phase.rights", upload: "serverInstall.phase.upload",
   checking: "serverInstall.phase.checking", installing: "serverInstall.phase.installing",
+  creating: "serverCreate.phase.creating", booting: "serverCreate.phase.booting",
 };
 const FAILURE_KEY: Record<string, LocaleKey> = {
   address: "serverInstall.fail.address", user: "serverInstall.fail.user", email: "serverInstall.fail.email", auth: "serverInstall.fail.auth",
@@ -30,6 +32,9 @@ const FAILURE_KEY: Record<string, LocaleKey> = {
   hostKeyDeclined: "serverInstall.fail.hostKeyDeclined", notAdmin: "serverInstall.fail.notAdmin", sudoPassword: "serverInstall.fail.sudoPassword",
   upload: "serverInstall.fail.upload", dropped: "serverInstall.fail.dropped", installer: "serverInstall.fail.installer", pairFailed: "serverInstall.fail.pairFailed",
   adminPasswordNeeded: "serverInstall.fail.adminPasswordNeeded", sudoRefused: "serverInstall.fail.sudoRefused", notLinux: "serverInstall.fail.notLinux", macServer: "serverInstall.fail.macServer",
+  "create.token": "serverCreate.fail.token", "create.tokenReadOnly": "serverCreate.fail.tokenReadOnly", "create.limit": "serverCreate.fail.limit",
+  "create.unavailable": "serverCreate.fail.unavailable", "create.providerUnreachable": "serverCreate.fail.providerUnreachable",
+  "create.provider": "serverCreate.fail.provider", "create.bootTimeout": "serverCreate.fail.bootTimeout",
 };
 /** The fixes the installer can make itself once the person agrees, each with the words of its checkbox. */
 const OFFERS: Record<string, LocaleKey> = { "docker-install": "serverInstall.docker", "apparmor-install": "serverInstall.apparmor", os: "serverInstall.untestedOs" };
@@ -83,7 +88,7 @@ export function ServerInstallSheet({ onBack, onConnected, onBusy, closeAsked = f
   const bridge = window.ogb?.serverInstall;
   const [screen, setScreen] = useState<Screen>({ name: "form" });
   const [address, setAddress] = useState("");
-  const [user, setUser] = useState("root");
+  const [user, setUser] = useState("");
   const [email, setEmail] = useState("");
   const [method, setMethod] = useState<Method>("password");
   const [password, setPassword] = useState("");
@@ -94,6 +99,10 @@ export function ServerInstallSheet({ onBack, onConnected, onBusy, closeAsked = f
   const [agreed, setAgreed] = useState<Record<string, boolean>>({});
   const [codeSent, setCodeSent] = useState(false);
   const [linkLost, setLinkLost] = useState(false);
+  const [mode, setMode] = useState<"own" | "create">("own");
+  const [removed, setRemoved] = useState<"no" | "yes" | "failed">("no");
+  const [prompt, setPrompt] = useState<{ instructions: string; prompts: { text: string; echo: boolean }[] } | null>(null);
+  const [answers, setAnswers] = useState<string[]>([]);
   const [code, setCode] = useState("");
   const [starting, setStarting] = useState(false);
   const done = useRef(onConnected);
@@ -116,9 +125,10 @@ export function ServerInstallSheet({ onBack, onConnected, onBusy, closeAsked = f
       }); break;
       case "askCode": setCode(""); setCodeSent(false); setScreen(current => ({ name: "install", steps: current.name === "install" ? current.steps : [], email: event.email, again: event.again === true })); break;
       case "link": setLinkLost(event.state === "lost"); break;
+      case "askPrompt": setAnswers(event.prompts.map(() => "")); setPrompt({ instructions: event.instructions, prompts: event.prompts }); break;
       case "connected": done.current(); break;
-      case "cancelled": setKeyFile(null); setScreen({ name: "form" }); break;
-      case "failed": setLinkLost(false); setScreen({ name: "failed", reason: event.reason, step: event.step, sentence: event.sentence, source: event.source ?? null }); break;
+      case "cancelled": setPrompt(null); setKeyFile(null); setScreen({ name: "form" }); break;
+      case "failed": setPrompt(null); setAnswers([]); setLinkLost(false); setRemoved("no"); setScreen({ name: "failed", reason: event.reason, step: event.step, sentence: event.sentence, source: event.source ?? null, server: event.server ?? null }); break;
       default: break;
     }
   }), [bridge]);
@@ -126,7 +136,7 @@ export function ServerInstallSheet({ onBack, onConnected, onBusy, closeAsked = f
   if (!bridge) return null;
 
   const hasSecret = method === "password" ? Boolean(password) : method === "key" ? Boolean(keyFile) : true;
-  const ready = Boolean(address.trim() && user.trim() && email.trim() && hasSecret);
+  const ready = Boolean(address.trim() && email.trim() && hasSecret);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!ready || starting) return;
@@ -153,15 +163,30 @@ export function ServerInstallSheet({ onBack, onConnected, onBusy, closeAsked = f
   const frame = "flex flex-col gap-4 px-[30px] pb-[26px] pt-7";
   const methods: Method[] = agent ? ["password", "key", "agent"] : ["password", "key"];
 
+  const canCreate = Boolean(bridge.createPlans && bridge.create);
+  const modes = canCreate ? <fieldset data-install-mode className="flex flex-col gap-2 text-[13px] text-ink">
+    <legend className="mb-1 font-medium">{t("serverCreate.which")}</legend>
+    {(["own", "create"] as const).map(value => <label key={value} className="flex items-center gap-2">
+      <input type="radio" name="install-mode" data-install-mode-choice={value} checked={mode === value} onChange={() => setMode(value)} />{t(value === "own" ? "serverCreate.own" : "serverCreate.create")}
+    </label>)}
+  </fieldset> : null;
+  if (screen.name === "form" && mode === "create") return <div data-server-install="form" className={frame}>
+    {onBack && <div><BackLink label={t("rail.back")} onClick={onBack} /></div>}
+    <Heading title={t("serverInstall.title")} />
+    {modes}
+    <ServerCreateForm email={email} setEmail={setEmail} onStarted={() => setScreen({ name: "working", phase: "creating" })} />
+  </div>;
+
   if (screen.name === "form") return <form data-server-install="form" onSubmit={(event) => void submit(event)} className={frame}>
     {onBack && <div><BackLink label={t("rail.back")} onClick={onBack} /></div>}
     <Heading title={t("serverInstall.title")} sub={t("serverInstall.lede", { app: productName() })} />
     <p data-install-requirements className="-mt-2 text-[12px] leading-4 text-ink-secondary">{t("serverInstall.requirements")}</p>
+    {modes}
     <label className="flex flex-col gap-1.5 text-[13px] font-medium text-ink">{t("serverInstall.address")}
       <input data-autofocus data-install-address value={address} onChange={(event) => setAddress(event.target.value)} placeholder={t("serverInstall.addressPlaceholder")} className={FIELD} autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} />
     </label>
     <label className="flex flex-col gap-1.5 text-[13px] font-medium text-ink">{t("serverInstall.user")}
-      <input data-install-user value={user} onChange={(event) => setUser(event.target.value)} className={FIELD} autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} />
+      <input data-install-user value={user} onChange={(event) => setUser(event.target.value)} placeholder="root" className={FIELD} autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} />
     </label>
     <fieldset className="flex flex-col gap-2 text-[13px] text-ink">
       <legend className="mb-1 font-medium">{t("serverInstall.method")}</legend>
@@ -201,15 +226,32 @@ export function ServerInstallSheet({ onBack, onConnected, onBusy, closeAsked = f
       <button type="button" data-install-stop-confirm onClick={() => onStop?.()} className="ui-button ui-button-pill">{t("serverInstall.stopAsk.stop")}</button>
     </div>
   </div> : null;
+  const answerPrompt = (event: FormEvent) => {
+    event.preventDefault();
+    void bridge.answerPrompt?.(answers);
+    setAnswers([]);
+    setPrompt(null);
+  };
+  const promptForm = prompt ? <form data-install-prompt onSubmit={answerPrompt} className="flex flex-col gap-3 rounded-[12px] border border-hairline bg-inset p-4">
+    <p className="text-[14px] font-medium text-ink">{t("serverInstall.prompt.title")}</p>
+    {prompt.instructions && <p className="whitespace-pre-line text-[13px] text-ink-secondary">{prompt.instructions}</p>}
+    {prompt.prompts.map((item, index) => <label key={index} className="flex flex-col gap-1.5 text-[13px] font-medium text-ink">{item.text || t("serverInstall.prompt.answer")}
+      <input data-install-prompt-answer data-autofocus={index === 0 ? "" : undefined} type={item.echo ? "text" : "password"} value={answers[index] ?? ""}
+        onChange={(event) => setAnswers(current => current.map((answer, at) => (at === index ? event.target.value : answer)))} className={FIELD} autoComplete="one-time-code" spellCheck={false} />
+    </label>)}
+    <div className={ACTIONS}><button type="submit" data-install-prompt-send className="ui-button ui-button-primary ui-button-pill">{t("serverInstall.sendCode")}</button></div>
+  </form> : null;
   if (screen.name === "working") return <div data-server-install="working" className={frame}>
     {head}
     {stopAsk}
+    {promptForm}
     <p role="status" className="inline-flex items-center gap-2 text-[14px] text-ink-secondary"><Loader2 size={15} className="animate-spin" aria-hidden="true" />{t(PHASE_KEY[screen.phase] ?? "serverInstall.phase.connecting")}</p>
     <div className={ACTIONS}><button type="button" data-install-cancel onClick={cancel} className={LINK}>{t("serverInstall.cancel")}</button></div>
   </div>;
 
   if (screen.name === "hostKey") return <div data-server-install="host-key" className={frame}>
     {stopAsk}
+    {promptForm}
     <Heading title={t("serverInstall.hostKey.title")} sub={t("serverInstall.hostKey.sub", { host: screen.host })} />
     <code data-install-fingerprint className="break-all rounded-md bg-inset px-2 py-1.5 font-mono text-[12px] text-ink">{screen.fingerprint}</code>
     <div className="flex flex-col gap-2">
@@ -240,6 +282,7 @@ export function ServerInstallSheet({ onBack, onConnected, onBusy, closeAsked = f
   if (screen.name === "install") return <div data-server-install="install" className={frame}>
     {head}
     {stopAsk}
+    {promptForm}
     {linkLost && <p role="status" data-install-link-lost className="inline-flex items-center gap-2 text-[13px] text-ink-secondary"><Loader2 size={15} className="animate-spin" aria-hidden="true" />{t("serverInstall.linkLost")}</p>}
     <Checklist label={t("serverInstall.progress")} items={screen.steps.map((step, index) => ({ key: `${index}-${step.id}`, state: step.state, title: stepLabel(step.id) }))} />
     <Details sentences={screen.steps.map(step => step.sentence).filter((sentence): sentence is string => Boolean(sentence))} />
@@ -258,7 +301,7 @@ export function ServerInstallSheet({ onBack, onConnected, onBusy, closeAsked = f
   return <div data-server-install="failed" className={frame}>
     {head}
     <p role="alert" data-install-problem className="text-[13px] text-danger">{t(FAILURE_KEY[screen.reason] ?? "serverInstall.fail.installer")}</p>
-    {screen.reason === "auth" && user.trim() === "root" && <p data-install-root-hint className="text-[13px] text-ink-secondary">{t("serverInstall.rootHint")}</p>}
+    {screen.reason === "auth" && (user.trim() || "root") === "root" && <p data-install-root-hint className="text-[13px] text-ink-secondary">{t("serverInstall.rootHint")}</p>}
     {screen.reason === "pairFailed" && <>
       <p data-install-pair-help className="text-[13px] text-ink-secondary">{t("serverInstall.pairCommand")}</p>
       <code data-install-pair-command className="select-text break-all rounded-md bg-inset px-2 py-1.5 font-mono text-[12px] text-ink">{PAIR_COMMAND}</code>
@@ -270,6 +313,12 @@ export function ServerInstallSheet({ onBack, onConnected, onBusy, closeAsked = f
       <p data-install-rebuilt-warning className="text-[13px] text-ink-secondary">{t("serverInstall.rebuiltWarning")}</p>
       <button type="button" data-install-rebuilt onClick={() => void bridge.forgetHost()} className={QUIET_WIDE}>{t("serverInstall.rebuilt")}</button>
     </>}
+    {screen.server && removed !== "yes" && <div data-install-server-left className="flex flex-col gap-2">
+      <p className="text-[13px] text-ink-secondary">{t("serverCreate.serverLeft", { server: screen.server })}</p>
+      {removed === "failed" && <p role="alert" className="text-[13px] text-danger">{t("serverCreate.removeFailed")}</p>}
+      <button type="button" data-install-remove-server onClick={() => void bridge.removeServer?.().then(done => setRemoved(done ? "yes" : "failed")).catch(() => setRemoved("failed"))} className={QUIET_WIDE}>{t("serverCreate.remove")}</button>
+    </div>}
+    {screen.server && removed === "yes" && <p data-install-server-removed className="text-[13px] text-ink-secondary">{t("serverCreate.removed", { server: screen.server })}</p>}
     {screen.reason === "hostKeyChanged" && (screen.source === "system" || screen.source === "both") && <p data-install-system-list className="text-[13px] text-ink-secondary">{t("serverInstall.systemList")}</p>}
     <button type="button" data-install-retry onClick={() => { setKeyFile(null); setScreen({ name: "form" }); }} className={PRIMARY_WIDE}>{t("serverInstall.retry")}</button>
   </div>;

@@ -1,128 +1,15 @@
-// The install flow against a real ssh2 server in this process. Its exec handler runs each command with the local shell
-// in a scratch folder, with a stub `id` and `sudo` first on PATH, and the bundled installer is a fake script.
+// The install flow against the fake server of vps-install.test.fixture.mjs.
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { createPrivateKey, generateKeyPairSync, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { spawnSync } from "node:child_process";
+import { createPrivateKey, generateKeyPairSync } from "node:crypto";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { createInstallSession, CONNECT_TIMEOUT_MS, installerPath, installVpsInstall, openOldPemKey, parseAddress, parseSeiraLine, readKeyFile, shellQuote } from "./vps-install.mjs";
-import { createSavedHosts, fingerprint } from "./vps-install-hosts.mjs";
-import { ID_STUB, INSTALLER, SUDO_STUB } from "./vps-install.test.fixture.mjs";
-
-const require = createRequire(import.meta.url);
-const { Server, utils } = require("./vendor/ssh2.cjs");
-const here = path.dirname(fileURLToPath(import.meta.url));
-
-// ssh2 1.17.0 writes about one ed25519 public key in 200 with a short length field that its own parser refuses.
-function keyPair(kind, options) {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const pair = utils.generateKeyPairSync(kind, options);
-    if (typeof utils.parseKey(pair.public)?.getPublicSSH === "function") return pair;
-  }
-  throw new Error(`no readable ${kind} key after 50 tries`);
-}
-
-process.env.SEIRA_TUNNEL_HOST_SUFFIX = ".example.test";
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function until(check, what, ms = 8_000) {
-  const end = Date.now() + ms;
-  for (;;) {
-    const found = check();
-    if (found) return found;
-    if (Date.now() > end) throw new Error(`timed out waiting for ${typeof what === "function" ? what() : what}`);
-    await sleep(15);
-  }
-}
-
-async function world(options = {}) {
-  const root = mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), "seira-vps-"));
-  const stub = path.join(root, "bin"), box = path.join(root, "box");
-  mkdirSync(stub); mkdirSync(box);
-  writeFileSync(path.join(stub, "sudo"), SUDO_STUB, { mode: 0o755 });
-  writeFileSync(path.join(stub, "id"), ID_STUB, { mode: 0o755 });
-  if (options.uname !== undefined) writeFileSync(path.join(stub, "uname"), options.uname === null ? "#!/bin/sh\necho \"'uname' is not recognized as an internal or external command\" >&2\nexit 1\n" : `#!/bin/sh\necho ${options.uname}\n`, { mode: 0o755 });
-  writeFileSync(path.join(stub, "docker"), '#!/bin/sh\necho "docker $*" >> "$BOX/docker.log"\nprintf "Pairing code 654321\\nLink           https://c-0123456789abcdef0123456789abcdef.example.test/pair#code=PAIR-CODE-2\\n"\n', { mode: 0o755 });
-  const installer = path.join(root, "install.sh");
-  writeFileSync(installer, options.installer ?? INSTALLER);
-  const hostKeys = (options.hostKeys ?? ["ed25519"]).map((kind) => keyPair(kind, kind === "rsa" ? { bits: 2048 } : kind === "ecdsa" ? { bits: 256 } : undefined));
-  const hostBlob = utils.parseKey(hostKeys[0].public).getPublicSSH();
-  const log = [];
-  const state = { closed: 0, authMethods: [], connections: 0, clients: new Set() };
-  const accountKey = options.publicKey ? utils.parseKey(options.publicKey) : null;
-  const server = new Server({ hostKeys: hostKeys.map((key) => key.private) }, (client) => {
-    state.connections += 1;
-    if (state.refuse) { client.on("error", () => {}); client.end(); return; }
-    state.clients.add(client);
-    client.on("authentication", (ctx) => {
-      state.authMethods.push(ctx.method);
-      if (ctx.username === "alice" && ctx.method === "password" && options.password !== undefined && ctx.password === options.password) return ctx.accept();
-      if (ctx.username === "alice" && ctx.method === "publickey" && accountKey && (ctx.key.algo === accountKey.type || (accountKey.type === "ssh-rsa" && ["rsa-sha2-256", "rsa-sha2-512"].includes(ctx.key.algo))) && timingSafeEqual(ctx.key.data, accountKey.getPublicSSH())) {
-        if (!ctx.signature || accountKey.verify(ctx.blob, ctx.signature, ctx.hashAlgo) === true) return ctx.accept();
-      }
-      return ctx.reject(["password", "publickey"]);
-    });
-    client.on("error", () => {});
-    client.on("close", () => { state.closed += 1; state.clients.delete(client); });
-    client.on("ready", () => client.on("session", (accept) => {
-      const session = accept();
-      session.on("exec", (acceptExec, _reject, info) => {
-        let command = info.command.replaceAll("/tmp/seira-install", `${box}/seira-install`);
-        log.push({ kind: "exec", command: info.command });
-        if (options.corruptUpload && command.startsWith("cat > ")) command = `${command}; echo tampered >> ${command.slice(6)}`;
-        const stream = acceptExec();
-        const child = spawn("sh", ["-c", command], { cwd: box, env: { ...process.env, PATH: `${stub}:${process.env.PATH}`, BOX: box, FAKE_UID: options.uid ?? "0", FAKE_SUDO: options.sudo ?? "none", FAKE_SUDO_PASSWORD: options.sudoPassword ?? "" } });
-        stream.pipe(child.stdin);
-        child.stdin.on("error", () => {});
-        child.stdout.pipe(stream, { end: false });
-        child.stderr.on("data", (chunk) => stream.stderr.write(chunk));
-        child.on("close", (code) => { stream.exit(code ?? 1); stream.end(); });
-        stream.on("close", () => child.kill("SIGTERM"));
-      });
-    }));
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = server.address().port;
-  const dataDir = path.join(root, "data"), knownHosts = path.join(root, "known_hosts");
-  mkdirSync(dataDir);
-  return {
-    root, box, port, installer, dataDir, knownHosts, log, state, hostBlob,
-    address: `127.0.0.1:${port}`,
-    fingerprint: fingerprint(hostBlob),
-    folders: () => readdirSync(box).filter((name) => name.startsWith("seira-install.")),
-    async close() {
-      for (const folder of readdirSync(box).filter((name) => name.startsWith("seira-install."))) {
-        const pid = Number(existsSync(path.join(box, folder, "pid")) ? readFileSync(path.join(box, folder, "pid"), "utf8") : 0);
-        if (pid > 1) try { process.kill(-pid, "SIGKILL"); } catch { /* already ended */ }
-      }
-      for (const client of state.clients) client.end(); await new Promise((resolve) => server.close(resolve)); rmSync(root, { recursive: true, force: true }); },
-  };
-}
-
-function harness(w, extra = {}) {
-  const events = [], added = [];
-  const session = createInstallSession({
-    emit: (event) => events.push(event),
-    addServer: async (url) => { added.push(url); w.log.push({ kind: "add", closedBefore: w.state.closed }); return { outcome: "connected" }; },
-    installer: w.installer, savedHosts: createSavedHosts({ dir: w.dataDir }), knownHostsFile: w.knownHosts, agent: null, ...extra,
-  });
-  const has = (type) => events.some((event) => event.type === type);
-  return { session, events, added, has, wait: (type, ms) => until(() => events.find((event) => event.type === type), () => `${type} (saw ${JSON.stringify(events)}; server saw ${JSON.stringify(w.log)})`, ms) };
-}
-
-const request = (w, extra = {}) => ({ address: w.address, user: "alice", email: "me@example.com", method: "password", password: "pw", ...extra });
-
-async function toChecks(w, h, extra = {}) {
-  void h.session.start(request(w, extra));
-  const first = await until(() => h.events.find((event) => ["hostKey", "checks", "failed"].includes(event.type)), "the host key question or the checks");
-  if (first.type === "hostKey") assert.equal(h.session.acceptHostKey(), true);
-  return h.wait("checks");
-}
+import { createSavedHosts } from "./vps-install-hosts.mjs";
+import { harness, here, INSTALLER, keyPair, request, sleep, toChecks, until, utils, world } from "./vps-install.test.fixture.mjs";
 
 test("the connect timeout is fifteen seconds and a server that never answers fails as a timeout", async () => {
   assert.equal(CONNECT_TIMEOUT_MS, 15_000);

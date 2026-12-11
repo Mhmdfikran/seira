@@ -42,10 +42,11 @@ const fill = async () => {
 };
 
 it("the form sends the sign-in once and clears its secret at once", async () => {
-  expect(document.querySelector<HTMLInputElement>("[data-install-user]")!.value).toBe("root");
+  expect(document.querySelector<HTMLInputElement>("[data-install-user]")!.value).toBe("");
+  expect(document.querySelector<HTMLInputElement>("[data-install-user]")!.placeholder).toBe("root");
   await fill();
   expect(start).toHaveBeenCalledTimes(1);
-  expect(start.mock.calls[0]![0]).toMatchObject({ address: "203.0.113.9", user: "root", method: "password", password: "hunter2", email: "me@example.com" });
+  expect(start.mock.calls[0]![0]).toMatchObject({ address: "203.0.113.9", user: "", method: "password", password: "hunter2", email: "me@example.com" });
   expect(document.body.innerHTML).not.toContain("hunter2");
   await act(async () => { cancel.mockClear(); document.querySelector<HTMLButtonElement>("[data-install-cancel]")!.click(); });
   expect(document.querySelector<HTMLInputElement>("[data-install-password]")!.value).toBe("");
@@ -244,4 +245,55 @@ it("a dropped link says the install keeps going until the link is back", async (
   expect(document.querySelector("[data-install-link-lost]")!.textContent).toBe("The connection to your server dropped. The installation keeps going there while Seira connects again.");
   await act(async () => { emit({ type: "link", state: "back" }); });
   expect(document.querySelector("[data-install-link-lost]")).toBeNull();
+});
+
+it("a second sign-in step from the server is asked inline and answered once", async () => {
+  const answer = vi.fn(async (_answers: string[]) => true);
+  (window as { ogb: { serverInstall: { answerPrompt?: unknown } } }).ogb.serverInstall.answerPrompt = answer;
+  await fill();
+  await act(async () => { emit({ type: "askPrompt", instructions: "", prompts: [{ text: "Verification code:", echo: true }] }); });
+  const field = document.querySelector<HTMLInputElement>("[data-install-prompt-answer]")!;
+  expect(field.type).toBe("text");
+  expect(document.querySelector("[data-install-prompt]")!.textContent).toContain("Verification code:");
+  await act(async () => { set("[data-install-prompt-answer]", "123456"); });
+  await act(async () => { document.querySelector<HTMLFormElement>("[data-install-prompt]")!.requestSubmit(); });
+  expect(answer).toHaveBeenCalledWith(["123456"]);
+  expect(document.querySelector("[data-install-prompt]")).toBeNull();
+});
+
+it("Create a server for me sends the token once, shows the plans of the chosen location, and creates the chosen one", async () => {
+  const createPlans = vi.fn(async (_token: string) => ({
+    locations: [{ name: "fsn1", city: "Falkenstein", country: "DE" }, { name: "ash", city: "Ashburn", country: "US" }],
+    plans: [{ name: "cax11", cores: 2, memory: 4, disk: 40, architecture: "arm" as const, prices: { fsn1: "4.4900" } },
+      { name: "cx23", cores: 2, memory: 4, disk: 40, architecture: "x86" as const, prices: { fsn1: "4.9900", ash: "5.9900" } }],
+  }));
+  const create = vi.fn(async (_request: unknown) => true);
+  Object.assign(window.ogb!.serverInstall!, { createPlans, create, removeServer: vi.fn(async () => true) });
+  await act(async () => { root.render(createElement(ServerInstallSheet, { onBack: null, onConnected: connected, key: "create" })); });
+  await act(async () => { document.querySelector<HTMLInputElement>("[data-install-mode-choice=create]")!.click(); });
+  await act(async () => { set("[data-create-token]", "secret-token"); });
+  await act(async () => { document.querySelector<HTMLButtonElement>("[data-create-load]")!.click(); });
+  expect(createPlans).toHaveBeenCalledWith("secret-token");
+  expect(document.body.innerHTML).not.toContain("secret-token");
+  expect(Array.from(document.querySelectorAll("[data-create-plan]")).map((input) => input.getAttribute("data-create-plan"))).toEqual(["cax11", "cx23"]);
+  expect(document.querySelector("[data-server-create]")!.textContent).toContain("€4.49 a month, ARM processor");
+  await act(async () => { document.querySelector<HTMLInputElement>("[data-create-location=ash]")!.click(); });
+  expect(Array.from(document.querySelectorAll("[data-create-plan]")).map((input) => input.getAttribute("data-create-plan"))).toEqual(["cx23"]);
+  await act(async () => { set("[data-create-email]", "me@example.com"); });
+  await act(async () => { document.querySelector<HTMLFormElement>("[data-server-create]")!.requestSubmit(); });
+  expect(create).toHaveBeenCalledWith({ plan: "cx23", location: "ash", email: "me@example.com" });
+  expect(screenName()).toBe("working");
+  expect(document.body.textContent).toContain("Creating your server at Hetzner");
+});
+
+it("a failure after the server was made names it and can delete it", async () => {
+  const removeServer = vi.fn(async () => true);
+  Object.assign(window.ogb!.serverInstall!, { removeServer });
+  await fill();
+  await act(async () => { emit({ type: "failed", reason: "create.bootTimeout", step: null, sentence: null, server: "seira-abc123" }); });
+  expect(document.querySelector("[data-install-problem]")!.textContent).toBe("Your new server did not start in time.");
+  expect(document.querySelector("[data-install-server-left]")!.textContent).toContain("seira-abc123");
+  await act(async () => { document.querySelector<HTMLButtonElement>("[data-install-remove-server]")!.click(); });
+  expect(removeServer).toHaveBeenCalledTimes(1);
+  expect(document.querySelector("[data-install-server-removed]")!.textContent).toBe("The server seira-abc123 was deleted.");
 });

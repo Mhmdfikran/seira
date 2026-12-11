@@ -10,6 +10,8 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createCloudRun, CreateFailure, hetzner } from "./vps-create.mjs";
+import { defaultKeyFiles, resolveSshConfig } from "./vps-install-ssh-config.mjs";
 import { createSavedHosts, fingerprint, hostKeySources, hostKeyStatus, keyType, knownTypes, parseKnownHosts, preferredHostKeyAlgorithms } from "./vps-install-hosts.mjs";
 
 export const CONNECT_TIMEOUT_MS = 15_000;
@@ -87,6 +89,8 @@ export function openOldPemKey(key, passphrase) {
   return Buffer.from(opened.export({ type: target.type, format: "pem" }));
 }
 
+const SIGN_IN_PROMPT = /pass(word|phrase)?\b|kata ?sandi|senha|contrase/i;
+const ONE_TIME_PROMPT = /code|token|otp|one-time|verification|kode|c[oó]digo/i;
 const NO_TERMINAL = /must have a tty|requiretty|no tty present|a terminal is required/i;
 const WINDOWS_AGENT_PIPE = "\\\\.\\pipe\\openssh-ssh-agent";
 const TEMP_DIR = /^\/(?:[A-Za-z0-9._-]+\/)*seira-install\.[A-Za-z0-9]+$/;
@@ -206,6 +210,8 @@ function connectFailure(error, flags) {
  *   createClient?: () => any,
  *   connectTimeoutMs?: number,
  *   agent?: string | null,
+ *   sshConfigFile?: string,
+ *   keyFiles?: string[],
  *   reconnectTries?: number,
  *   reconnectGapMs?: number,
  * }} deps
@@ -215,6 +221,8 @@ export function createInstallSession(deps) {
     reconnectTries = RECONNECT_TRIES, reconnectGapMs = RECONNECT_GAP_MS } = deps;
   const knownHostsFile = deps.knownHostsFile ?? path.join(os.homedir(), ".ssh", "known_hosts");
   const agent = deps.agent === undefined ? agentSocket() : deps.agent;
+  const sshConfigFile = deps.sshConfigFile ?? path.join(os.homedir(), ".ssh", "config");
+  const keyFiles = deps.keyFiles ?? defaultKeyFiles();
 
   let secrets = null;
   let client = null;
@@ -223,6 +231,7 @@ export function createInstallSession(deps) {
   let directory = null;
   let elevation = "root";
   let pendingHostKey = null;
+  let pendingPrompt = null;
   let installerStream = null;
   let waitingForCode = false;
   let codeSent = false;
@@ -235,6 +244,7 @@ export function createInstallSession(deps) {
   let detached = false;
   let reconnecting = false;
   let hostFingerprint = null;
+  let pinnedFingerprint = null;
   let cancelled = false;
   let making = null;
   let lastLink = null;
@@ -260,6 +270,7 @@ export function createInstallSession(deps) {
     if (secrets?.key) secrets.key.fill(0);
     secrets = null;
     pendingHostKey = null;
+    pendingPrompt = null;
     waitingForCode = false;
     armTimer = () => {};
     const link = lastLink;
@@ -273,9 +284,15 @@ export function createInstallSession(deps) {
   };
 
   function prepare(request) {
-    const address = parseAddress(request.address);
+    const typed = String(request.address ?? "").trim();
+    const address = parseAddress(typed);
     if (!address) throw new InstallFailure("address");
-    const user = String(request.user ?? "").trim() || "root";
+    const config = resolveSshConfig((() => { try { return readFileSync(sshConfigFile, "utf8"); } catch { return ""; } })(), address.host);
+    const real = config.hostName ? parseAddress(config.hostName) : null;
+    if (real) address.host = real.host;
+    const typedPort = typed.includes("]:") || (typed.match(/:/g) ?? []).length === 1;
+    if (config.port && !typedPort) address.port = config.port;
+    const user = String(request.user ?? "").trim() || config.user || "root";
     if (!/^[A-Za-z0-9._-]{1,64}$/.test(user)) throw new InstallFailure("user");
     const account = String(request.email ?? "").trim();
     if (account.length > 254 || !EMAIL.test(account)) throw new InstallFailure("email");
@@ -286,10 +303,13 @@ export function createInstallSession(deps) {
     let key = null;
     let sshPassphrase = passphrase;
     if (method === "password" && !password) throw new InstallFailure("auth");
-    if (method === "agent" && !agent) throw new InstallFailure("auth");
+    if (method === "agent") {
+      key = localKey([...config.identityFiles, ...keyFiles]);
+      if (!agent && !key) throw new InstallFailure("auth");
+    }
     if (method === "key") {
       try {
-        key = readKeyFile(String(request.keyPath ?? ""));
+        key = Buffer.isBuffer(request.keyBuffer) ? Buffer.from(request.keyBuffer) : readKeyFile(String(request.keyPath ?? ""));
       } catch { throw new InstallFailure("keyUnreadable"); }
       const opened = openOldPemKey(key, passphrase);
       if (opened !== key) {
@@ -308,6 +328,18 @@ export function createInstallSession(deps) {
     return { address, user, account, method, password, passphrase, sshPassphrase, sudoPassword, key };
   }
 
+  function localKey(files) {
+    for (const file of files) {
+      let key;
+      try { key = readKeyFile(file); } catch { continue; }
+      const parsed = ssh2Utils().parseKey(key);
+      const first = Array.isArray(parsed) ? parsed[0] : parsed;
+      if (!(first instanceof Error) && first?.isPrivateKey?.() !== false) return key;
+      key.fill(0);
+    }
+    return null;
+  }
+
   function connect() {
     return new Promise((resolve, reject) => {
       let timer = null;
@@ -324,10 +356,11 @@ export function createInstallSession(deps) {
         ...knownTypes(parseKnownHosts(known), target.host, target.port)])];
       const config = {
         host: target.host, port: target.port, username: secrets.user,
-        readyTimeout: 0, keepaliveInterval: 10_000, tryKeyboard: secrets.method === "password",
+        readyTimeout: 0, keepaliveInterval: 10_000, tryKeyboard: true,
         hostVerifier: (blob, verify) => {
           const seen = fingerprint(blob);
-          if (reconnecting) {
+          if (pinnedFingerprint && !hostFingerprint) hostFingerprint = pinnedFingerprint;
+          if (reconnecting || pinnedFingerprint) {
             if (seen === hostFingerprint) return true;
             flags.changed = true;
             return false;
@@ -354,8 +387,17 @@ export function createInstallSession(deps) {
       }
       if (secrets.method === "password") config.password = secrets.password;
       else if (secrets.method === "key") { config.privateKey = secrets.key; if (secrets.sshPassphrase) config.passphrase = secrets.sshPassphrase; }
-      else config.agent = agent;
-      link.on("keyboard-interactive", (_name, _instructions, _lang, prompts, finish) => finish(prompts.map(() => secrets?.password ?? "")));
+      else { if (agent) config.agent = agent; if (secrets.key) config.privateKey = secrets.key; }
+      link.on("keyboard-interactive", (_name, instructions, _lang, prompts, finish) => {
+        if (!prompts.length) { finish([]); return; }
+        if (secrets?.method === "password" && prompts.every((item) => SIGN_IN_PROMPT.test(item.prompt) && !ONE_TIME_PROMPT.test(item.prompt))) {
+          finish(prompts.map(() => secrets?.password ?? ""));
+          return;
+        }
+        clearTimeout(timer);
+        pendingPrompt = { finish, count: prompts.length };
+        emit({ type: "askPrompt", instructions: sanitize(instructions), prompts: prompts.map((item) => ({ text: sanitize(item.prompt), echo: item.echo === true })) });
+      });
       link.on("ready", () => { ready = true; clearTimeout(timer); resolve(); });
       link.on("error", (error) => {
         clearTimeout(timer);
@@ -633,6 +675,7 @@ export function createInstallSession(deps) {
       stage = "connecting";
       try {
         const prepared = prepare(request);
+        pinnedFingerprint = typeof request.hostFingerprint === "string" ? request.hostFingerprint : null;
         target = prepared.address;
         email = prepared.account;
         secrets = { user: prepared.user, method: prepared.method, password: prepared.password, passphrase: prepared.passphrase, sshPassphrase: prepared.sshPassphrase, sudoPassword: prepared.sudoPassword, key: prepared.key };
@@ -682,6 +725,16 @@ export function createInstallSession(deps) {
       return true;
     },
 
+    answerPrompt(answers) {
+      if (!pendingPrompt || finished || !Array.isArray(answers) || answers.length !== pendingPrompt.count) return false;
+      if (!answers.every((answer) => typeof answer === "string" && answer.length <= 256)) return false;
+      const { finish } = pendingPrompt;
+      pendingPrompt = null;
+      armTimer();
+      finish(answers);
+      return true;
+    },
+
     sendCode(code) {
       const digits = String(code ?? "").trim();
       if (!waitingForCode || codeSent || !detached || !client || !directory || !/^\d{8}$/.test(digits)) return false;
@@ -711,6 +764,7 @@ export function createInstallSession(deps) {
       finished = true;
       cancelled = true;
       if (making) await within(making.catch(() => undefined), CANCEL_BUDGET_MS, () => undefined);
+      if (pendingPrompt) { const { finish } = pendingPrompt; pendingPrompt = null; try { finish([]); } catch { /* handshake already ended */ } }
       if (pendingHostKey) { const { verify } = pendingHostKey; pendingHostKey = null; try { verify(false); } catch { /* handshake already ended */ } }
       try { installerStream?.signal?.("TERM"); } catch { /* the server ignores signals */ }
       await within(stopDetached().then(removeTemporaryFolder), CANCEL_BUDGET_MS, () => undefined);
@@ -735,36 +789,34 @@ const text = (value, limit) => (typeof value === "string" ? value.slice(0, limit
  *   resourcesPath: string,
  *   packaged: boolean,
  *   createClient?: () => any,
+ *   fetchImpl?: typeof fetch,
  * }} deps
  */
-export function installVpsInstall({ ipcMain, guard, dialog, add, dataDir, resourcesPath, packaged, createClient }) {
+export function installVpsInstall({ ipcMain, guard, dialog, add, dataDir, resourcesPath, packaged, createClient, fetchImpl }) {
   const savedHosts = createSavedHosts({ dir: dataDir });
   let current = null;
   let pickedKey = null;
   const handle = (channel, handler) => ipcMain.handle(`server-install:${channel}`, guard(handler));
-  handle("info", () => ({ agent: Boolean(agentSocket()) }));
+  handle("info", () => ({ agent: Boolean(agentSocket()) || defaultKeyFiles().some((file) => existsSync(file)) }));
   handle("pick-key", async () => {
     const picked = await dialog.showOpenDialog({ properties: ["openFile", "showHiddenFiles"], defaultPath: path.join(os.homedir(), ".ssh") });
     pickedKey = picked.canceled || !picked.filePaths[0] ? null : picked.filePaths[0];
     return pickedKey ? { name: path.basename(pickedKey) } : null;
   });
-  handle("start", async (event, request) => {
-    const previous = current;
-    previous?.cancel();
-    const sender = event.sender;
-    const session = createInstallSession({
-      installer: installerPath({ packaged, resourcesPath }), savedHosts, addServer: add, createClient,
-      emit: (message) => {
-        if (current !== session) return;
-        const ends = message.type === "connected" || message.type === "failed" || message.type === "cancelled";
-        if (ends) pickedKey = null;
-        if (!sender.isDestroyed()) sender.send(EVENT_CHANNEL, message);
-        if (ends && !(message.type === "failed" && message.reason === "hostKeyChanged" && message.source === "saved")) {
-          unwatch();
-          if (current === session) current = null;
-        }
-      },
-    });
+  const begin = (sender, make) => {
+    current?.cancel();
+    let session = null;
+    const send = (message) => {
+      if (current !== session) return;
+      const ends = message.type === "connected" || message.type === "failed" || message.type === "cancelled";
+      if (ends) pickedKey = null;
+      if (!sender.isDestroyed()) sender.send(EVENT_CHANNEL, message);
+      if (ends && !(message.type === "failed" && message.reason === "hostKeyChanged" && message.source === "saved")) {
+        unwatch();
+        if (current === session) current = null;
+      }
+    };
+    session = make(send);
     current = session;
     const stop = () => { void session.cancel(); };
     const onNavigate = (details, _url, _inPlace, isMainFrame) => { if ((details?.isMainFrame ?? isMainFrame) !== false) stop(); };
@@ -776,6 +828,13 @@ export function installVpsInstall({ ipcMain, guard, dialog, add, dataDir, resour
     sender.once("destroyed", stop);
     sender.on?.("render-process-gone", stop);
     sender.on?.("did-start-navigation", onNavigate);
+    return session;
+  };
+  const installSession = (emit) => createInstallSession({ installer: installerPath({ packaged, resourcesPath }), savedHosts, addServer: add, createClient, emit });
+
+  handle("start", async (event, request) => {
+    lastRun = null;
+    const session = begin(event.sender, installSession);
     const input = request && typeof request === "object" ? request : {};
     void session.start({
       address: text(input.address, 300), user: text(input.user, 80), email: text(input.email, 300), method: text(input.method, 10),
@@ -783,11 +842,62 @@ export function installVpsInstall({ ipcMain, guard, dialog, add, dataDir, resour
     });
     return true;
   });
+
+  let cloud = null, lastRun = null;
+  handle("create-plans", async (_event, token) => {
+    const given = text(token, 256).trim();
+    cloud = null;
+    if (!/^[A-Za-z0-9]{32,128}$/.test(given)) return { error: "token" };
+    const api = hetzner({ token: given, ...(fetchImpl ? { fetchImpl } : {}) });
+    try {
+      const plans = await api.plans();
+      cloud = { api };
+      return plans;
+    } catch (error) { return { error: error instanceof CreateFailure ? error.reason : "provider" }; }
+  });
+  handle("create", (event, request) => {
+    if (!cloud) return false;
+    const input = request && typeof request === "object" ? request : {};
+    const choice = { plan: text(input.plan, 40), location: text(input.location, 40), email: text(input.email, 300) };
+    if (!/^[a-z0-9-]{1,40}$/.test(choice.plan) || !/^[a-z0-9-]{1,40}$/.test(choice.location) || !EMAIL.test(choice.email)) return false;
+    const { api } = cloud;
+    let run = null;
+    const session = begin(event.sender, (send) => {
+      run = createCloudRun({
+        api, emit: send,
+        startInstall: (startRequest, onEvent) => {
+          const inner = installSession((message) => { if (onEvent(message)) send(message.type === "failed" && run.serverName() ? { ...message, server: run.serverName() } : message); });
+          void inner.start(startRequest);
+          return inner;
+        },
+      });
+      const inner = () => run.session();
+      return {
+        forgetHost: () => false,
+        acceptHostKey: () => inner()?.acceptHostKey() ?? false,
+        rejectHostKey: () => inner()?.rejectHostKey() ?? false,
+        check: () => inner()?.check() ?? false,
+        install: (options) => inner()?.install(options) ?? false,
+        answerPrompt: (answers) => inner()?.answerPrompt(answers) ?? false,
+        sendCode: (code) => inner()?.sendCode(code) ?? false,
+        async cancel() {
+          const before = inner();
+          await run.cancel();
+          if (!before) send({ type: "cancelled" });
+        },
+      };
+    });
+    lastRun = run;
+    void run.start(choice);
+    return Boolean(session);
+  });
+  handle("remove-server", async () => (lastRun ? lastRun.removeServer() : false));
   handle("forget-host", () => current?.forgetHost() ?? false);
   handle("accept-host-key", () => current?.acceptHostKey() ?? false);
   handle("reject-host-key", () => current?.rejectHostKey() ?? false);
   handle("check", () => current?.check() ?? false);
   handle("install", (_event, options) => current?.install({ installDocker: options?.installDocker === true, installApparmor: options?.installApparmor === true, allowUntestedOs: options?.allowUntestedOs === true }) ?? false);
+  handle("answer-prompt", (_event, answers) => current?.answerPrompt(Array.isArray(answers) ? answers.slice(0, 8).map((answer) => text(answer, 256)) : null) ?? false);
   handle("send-code", (_event, code) => current?.sendCode(text(code, 16)) ?? false);
   handle("cancel", async () => { pickedKey = null; await current?.cancel(); return true; });
 }
