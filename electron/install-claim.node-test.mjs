@@ -168,7 +168,9 @@ test("a poll that answers after cancel changes nothing", async () => {
   let release;
   const h = harness([created(), () => new Promise((resolve) => { release = resolve; }), { status: 204 }]);
   await h.claim.start();
-  h.timers.at(-1).work();
+  const waiting = h.timers.at(-1);
+  waiting.live = false;
+  waiting.work();
   await h.claim.cancel();
   release(polled("signed_in", [line(1, "::seira step docker start")]));
   await new Promise((resolve) => setImmediate(resolve));
