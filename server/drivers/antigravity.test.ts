@@ -542,6 +542,22 @@ describe("official Antigravity runtime", () => {
       .rejects.toThrow(/Install official Antigravity, then Sign in with Google/);
   });
 
+  it.each(["agy acp", "agy --acp", "/opt/homebrew/bin/agy acp", "C:\\Tools\\agy.exe acp"])(
+    "says that a plain agy acp command is not supported when %s has no replacement installed",
+    async (command) => {
+      if (!resolveAntigravityReleaseAsset()) return;
+      const fake = fakeRuntime();
+      await expect(resolveAntigravityRuntime(command, { PATH: "" }, fake.directory))
+        .rejects.toThrow(/plain "agy" or "agy acp" command is not supported.*config\.cli.*localharness_external/su);
+    },
+  );
+
+  it("names the config.cli setting when a custom executable is missing", async () => {
+    const fake = fakeRuntime();
+    await expect(resolveAntigravityRuntime(join(fake.directory, "custom-acp"), { PATH: "" }, fake.directory))
+      .rejects.toThrow(/config\.cli.*full path.*A plain "agy acp" command is not supported/su);
+  });
+
   it("preserves a valid explicitly selected official runtime even if named agy", async () => {
     const fake = fakeRuntime();
     const custom = join(fake.directory, "agy");
