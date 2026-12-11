@@ -1589,16 +1589,28 @@ account_signed_in() {
 
 # The key that sends this install's progress to Seira Cloud after the sign-in. It stays in a file until the install is
 # done, so that running the command again goes on with the same progress.
-claim_keep_key() { # key
-  CLAIM_KEY=$1
-  mkdir -p "$INSTALL_DIR"
-  (umask 077 && printf '%s\n' "$1" >"$INSTALL_DIR/.claim-events")
-  chmod 600 "$INSTALL_DIR/.claim-events" 2>/dev/null || true
+claim_hash() { # the claim token's SHA-256, or nothing when this server has no sha256sum
+  printf '%s' "$CLAIM" | sha256sum 2>/dev/null | cut -d' ' -f1
 }
 
+claim_keep_key() { # key
+  CLAIM_KEY=$1
+  claim_hashed=$(claim_hash)
+  mkdir -p "$INSTALL_DIR"
+  if [ -n "$claim_hashed" ]; then
+    (umask 077 && printf '%s %s\n' "$claim_hashed" "$1" >"$INSTALL_DIR/.claim-events")
+    chmod 600 "$INSTALL_DIR/.claim-events" 2>/dev/null || true
+  fi
+}
+
+# The key belongs to one claim: it is taken only when the file names this very token, by its hash.
 claim_load_key() {
   [ -n "$CLAIM" ] || return 0
   claim_saved=$(head -n 1 "$INSTALL_DIR/.claim-events" 2>/dev/null || true)
+  claim_hashed=$(claim_hash)
+  [ -n "$claim_hashed" ] || return 0
+  [ "${claim_saved%% *}" = "$claim_hashed" ] || return 0
+  claim_saved=${claim_saved#* }
   case "$claim_saved" in
     sie_*) case "${claim_saved#sie_}" in *[!A-Za-z0-9_-]*) ;; *) [ "${#claim_saved}" = 47 ] && CLAIM_KEY=$claim_saved ;; esac ;;
   esac
@@ -1630,7 +1642,7 @@ run_login() { # the code is read from standard input with --events
 # code comes from the person's terminal, or with --events on this installer's standard input as a "code" line. The
 # login asks for it, tries up to three times, and is never given the code in an argument or a file.
 sign_in_account() {
-  if account_signed_in; then return 0; fi
+  if account_signed_in && { [ -z "$CLAIM" ] || [ -n "$CLAIM_KEY" ]; }; then return 0; fi
   login_error=$(mktemp)
   login_ok=no
   if [ -n "$CLAIM" ]; then
@@ -1943,12 +1955,12 @@ finish() {
   pair_command="cd $INSTALL_DIR && sudo docker compose exec seira seira pair --label \"First admin\""
   # Only to an app that asked for events, or to a terminal: in a log, the link would let whoever reads it sign in as the
   # admin until it is used or expires.
-  if reporting; then
+  if [ "$EVENTS" = yes ] || [ -n "$CLAIM_KEY" ]; then
     step pair
     link=$(first_admin_link) || fail "The one-time sign-in link for the first admin could not be made. Make one on this server with: $pair_command"
     event pair "$(printf '%s\n' "$link" | sed -n 's/^ *Link  *//p' | head -n 1)"
     step_done
-    if [ -n "$CLAIM" ]; then
+    if [ -n "$CLAIM_KEY" ]; then
       say "The one-time sign-in link for the first admin was sent to the Seira app."
     else
       say "The one-time sign-in link for the first admin was handed to the app that runs this installer."
@@ -2004,9 +2016,6 @@ run_install() {
     if [ "$EVENTS" != yes ] && ! tty_available; then fail "Signing in to your Seira account needs a terminal to type the emailed code in. Run this in an SSH session, or add --events and send the code as a line like: code 12345678"; fi
   fi
   claim_load_key
-  if [ -n "$CLAIM" ] && account_signed_in && [ -z "$CLAIM_KEY" ]; then
-    say "This server is already signed in to a Seira account, so the command from the Seira app is not used."
-  fi
   preflight
   if [ "$FAILED" != 0 ]; then
     report_docker_missing

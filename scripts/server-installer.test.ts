@@ -20,7 +20,7 @@ const BOX_PASSED = '{"box":"bwrap","total":31,"passed":31,"failed":[],"results":
 const BOX_FAILED = '{"box":"bwrap","total":31,"passed":30,"failed":["config-hidden"],"results":[{"id":"config-hidden","ok":false}]}';
 const FILES = "https://raw.githubusercontent.com/seira-bot/seira";
 const SOURCE = `${FILES}/v0.1.151`;
-const REAL_TOOLS = ["sed", "awk", "grep", "cat", "head", "tail", "tr", "sort", "cut", "mkdir", "mktemp", "chmod", "chown", "mv", "rm", "dirname", "sh", "stat", "install", "find", "cp", "rmdir"];
+const REAL_TOOLS = ["sed", "awk", "grep", "cat", "head", "tail", "tr", "sort", "cut", "mkdir", "mktemp", "chmod", "chown", "mv", "rm", "dirname", "sh", "stat", "install", "find", "cp", "rmdir", "sha256sum"];
 /** The earlier server's image as it runs (v0.1.190 unless a test says otherwise), and the one its update.sh brings. */
 const OLD_IMAGE_ID = `sha256:${"e".repeat(64)}`;
 const OLD_DIGEST = `ghcr.io/seira-bot/seira@sha256:${"a".repeat(64)}`;
@@ -152,7 +152,7 @@ case "$*" in
     if [ -n "$FAKE_CLAIM_FAILS" ]; then echo "This install command was already used or has expired. Make a new one in the Seira app." >&2; exit 1; fi
     mkdir -p "$SEIRA_INSTALL_DIR/data/.seira"
     echo '{"companionAccountEmail":"owner@example.com"}' > "$SEIRA_INSTALL_DIR/data/.seira/tunnel-account.json"
-    echo "::seira claim-key ${CLAIM_EVENT_KEY}"
+    [ -n "$FAKE_CLAIM_NO_KEY" ] || echo "::seira claim-key ${CLAIM_EVENT_KEY}"
     exit 0 ;;
   "compose run --rm --no-deps -T seira seira login"*)
     [ -z "$FAKE_LOGIN_REQUEST_FAILS" ] || { echo "could not send a sign-in code: the account service is down" >&2; exit 1; }
@@ -1569,7 +1569,7 @@ describe.skipIf(!posix || !existsSync("/usr/bin/curl"))("deploy/install.sh --tun
     const first = claimRun(ARGS, fake.origin, { env: { FAKE_HEALTH: "starting", SEIRA_INSTALL_HEALTH_WAIT_S: "10" } });
     expect(first.status).toBe(1);
     const keyFile = join(first.install, ".claim-events");
-    expect(readFileSync(keyFile, "utf8")).toBe(`${CLAIM_EVENT_KEY}\n`);
+    expect(readFileSync(keyFile, "utf8")).toMatch(new RegExp(`^[0-9a-f]{64} ${CLAIM_EVENT_KEY}\\n$`));
     expect(statSync(keyFile).mode & 0o777).toBe(0o600);
     const before = fake.sent().length;
     const again = claimRun(ARGS, fake.origin, {}, { dir: first.dir });
@@ -1598,11 +1598,42 @@ describe.skipIf(!posix || !existsSync("/usr/bin/curl"))("deploy/install.sh --tun
     expect(noClaim.status, noClaim.all).toBe(0);
   });
 
-  it("does not use the command when the server is already signed in, and says so", async () => {
+  it("signs in with a new claim when the server is already signed in, and sends to the new claim", async () => {
     const fake = await cloud();
-    const result = claimRun(ARGS, fake.origin, { signedIn: true });
+    const emailCode = run(["--tunnel", "--events", "--account-email", "owner@example.com"], { env: { ...BASE_ENV }, input: "code 48151623\n" });
+    expect(emailCode.status, emailCode.all).toBe(0);
+    const result = claimRun(ARGS, fake.origin, {}, { dir: emailCode.dir });
     expect(result.status, result.all).toBe(0);
-    expect(result.docker.some((call) => call.includes(" login"))).toBe(false);
-    expect(result.stdout).toContain("This server is already signed in to a Seira account, so the command from the Seira app is not used.");
+    expect(result.docker).toContain("docker compose run --rm --no-deps -T seira seira login --claim --events");
+    expect(result.all).not.toContain("is not used");
+    const sent = fake.sent();
+    expect(sent.at(-1)?.auth).toBe(CLAIM_EVENT_KEY);
+    expect(sent.flatMap((request) => request.lines)).toContain("::seira done");
+  });
+
+  it("keeps the event key with the hash of its token, and redeems a new token on a run again", async () => {
+    const fake = await cloud();
+    const first = claimRun(ARGS, fake.origin, { env: { FAKE_HEALTH: "starting", SEIRA_INSTALL_HEALTH_WAIT_S: "10" } });
+    expect(first.status).toBe(1);
+    const keyFile = join(first.install, ".claim-events");
+    const hash = spawnSync("sha256sum", { input: CLAIM_TOKEN, encoding: "utf8" }).stdout.split(" ")[0];
+    expect(readFileSync(keyFile, "utf8")).toBe(`${hash} ${CLAIM_EVENT_KEY}\n`);
+    expect(readFileSync(keyFile, "utf8")).not.toContain(CLAIM_TOKEN);
+    const other = `sic_${"Mn7-_".repeat(9).slice(0, 43)}`;
+    const second = claimRun(["--tunnel", "--claim", other], fake.origin, {}, { dir: first.dir });
+    expect(second.status, second.all).toBe(0);
+    expect(second.docker).toContain("docker compose run --rm --no-deps -T seira seira login --claim --events");
+    const afterSecond = fake.sent().filter((request) => request.auth === other);
+    expect(afterSecond.length).toBeGreaterThan(0);
+    expect(existsSync(keyFile)).toBe(false);
+  });
+
+  it("does not print the pair link or say it was sent when the sign-in gave no event key", async () => {
+    const fake = await cloud();
+    const result = claimRun(ARGS, fake.origin, { env: { FAKE_CLAIM_NO_KEY: "1" } });
+    expect(result.status, result.all).toBe(0);
+    expect(result.stdout).not.toContain("was sent to the Seira app");
+    expect(result.stdout).toContain("sudo docker compose exec seira seira pair --label");
+    expect(fake.sent().flatMap((request) => request.lines).some((line) => line.startsWith("::seira pair "))).toBe(false);
   });
 });
